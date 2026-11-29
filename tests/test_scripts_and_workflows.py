@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 from textwrap import dedent
 import unittest
@@ -40,9 +41,6 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
         for wf in workflows:
             self.assertNotIn('app-id:', wf.read_text(encoding='utf-8'), f'Deprecated app-id input found in {wf.name}')
 
-        verify_action = (ROOT / '.github/actions/verify-dispatch/action.yml').read_text(encoding='utf-8')
-        self.assertIn('opl_release verify-dispatch', verify_action)
-
         sparkle_wf = (ROOT / '.github/workflows/reusable-macos-sparkle-release.yml').read_text(encoding='utf-8')
         self.assertIn('emit_receipt:', sparkle_wf)
         self.assertIn('receipt_stage:', sparkle_wf)
@@ -53,6 +51,24 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
                 (ROOT / '.github/workflows' / retired).exists(),
                 f'Retired zero-caller workflow {retired} must remain removed',
             )
+
+    def test_verify_dispatch_action_loads_cli_from_receiver_checkout(self):
+        action_path = ROOT / '.github/actions/verify-dispatch'
+        action = (action_path / 'action.yml').read_text(encoding='utf-8')
+        pythonpath = re.search(r'PYTHONPATH: \$\{\{ github\.action_path \}\}/(\S+)', action)
+        self.assertIsNotNone(pythonpath)
+        self.assertIn('opl_release verify-dispatch', action)
+
+        with tempfile.TemporaryDirectory() as receiver_checkout:
+            result = subprocess.run(
+                [sys.executable, '-B', '-S', '-m', 'opl_release', 'verify-dispatch', '--help'],
+                cwd=receiver_checkout,
+                env={**os.environ, 'PYTHONPATH': str(action_path / pythonpath[1])},
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('--control-run-id', result.stdout)
 
     def test_owner_dispatch_inventory_requires_opt_in_without_changing_prepare_inventory(self):
         control_wf = (ROOT / '.github/workflows/control-daily-releases.yml').read_text(encoding='utf-8')
