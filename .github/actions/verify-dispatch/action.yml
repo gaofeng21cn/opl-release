@@ -25,6 +25,7 @@ runs:
         CONTROL_RUN_ID: ${{ inputs.control_run_id }}
         RECEIVER_WORKFLOW: ${{ inputs.workflow }}
         EXPECTED_TITLE: ${{ inputs.expected_title }}
+        OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
         PYTHONPATH: ${{ github.action_path }}/../../../src
         PYTHONDONTWRITEBYTECODE: '1'
       run: |
