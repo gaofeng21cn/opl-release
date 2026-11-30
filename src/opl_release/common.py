@@ -17,6 +17,10 @@ class ReleaseError(RuntimeError):
     """Typed failure raised when a release contract or remote readback fails."""
 
 
+def family_owner(environ):
+    return environ.get('OPL_FAMILY_OWNER') or environ.get('GITHUB_REPOSITORY_OWNER') or 'gaofeng21cn'
+
+
 _DEFAULT_PERMISSIONS = {
     'contents': 'write',
     'actions': 'write',

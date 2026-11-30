@@ -6,10 +6,9 @@ from pathlib import Path
 import re
 from urllib.parse import urlencode
 
-from .common import ReleaseError, gh, read_json
+from .common import ReleaseError, family_owner, gh, read_json
 
 RELEASE_BOT_ID = 356454848
-CONTROLLER_REPOSITORY = 'gaofeng21cn/opl-release'
 CONTROLLER_WORKFLOW = '.github/workflows/control-daily-releases.yml'
 
 
@@ -26,7 +25,7 @@ def verify_central_dispatch(
     run_id: str | int | None = None,
     run_number: str | int | None = None,
     event_path: Path | None = None,
-    controller_repository: str = CONTROLLER_REPOSITORY,
+    controller_repository: str | None = None,
 ) -> dict:
     """Verify via authenticated GitHub API that this workflow was dispatched uniquely by the central schedule."""
     if not re.fullmatch(r'[1-9][0-9]*', str(control_run_id or '')):
@@ -51,6 +50,8 @@ def verify_central_dispatch(
         if sender_id is not None and str(sender_id) != str(RELEASE_BOT_ID):
             raise ReleaseError('Central dispatch event sender must match the OPL Package Publisher GitHub App')
 
+    if controller_repository is None:
+        controller_repository = f'{family_owner(os.environ)}/opl-release'
     source = gh(f'repos/{controller_repository}/actions/runs/{control_run_id}')
     if (
         not isinstance(source, dict)
@@ -133,4 +134,5 @@ def verify_dispatch_from_env(
         run_id=run_id if run_id is not None else env.get('GITHUB_RUN_ID'),
         run_number=run_number if run_number is not None else env.get('GITHUB_RUN_NUMBER'),
         event_path=raw_event_path,
+        controller_repository=f'{family_owner(env)}/opl-release',
     )
