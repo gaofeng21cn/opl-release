@@ -22,6 +22,10 @@ inputs:
     description: Optional expected triggering actor ID override
     required: false
     default: ''
+  family_owner:
+    description: 'Optional OPL family repository owner override'
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -35,7 +39,7 @@ runs:
         EXPECTED_TITLE: ${{ inputs.expected_title }}
         TARGET_TAG: ${{ inputs.target_tag }}
         EXPECTED_ACTOR_ID: ${{ inputs.expected_actor_id }}
-        OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
+        OPL_FAMILY_OWNER: ${{ inputs.family_owner || github.repository_owner }}
         PYTHONPATH: ${{ github.action_path }}/../../../src
         PYTHONDONTWRITEBYTECODE: '1'
       run: |

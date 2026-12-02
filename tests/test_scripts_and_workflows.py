@@ -10,6 +10,8 @@ import tempfile
 from textwrap import dedent
 import unittest
 
+from opl_release.prepare import wait_for_source_checks
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -69,6 +71,20 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('--control-run-id', result.stdout)
+
+    def test_composite_actions_do_not_use_vars_context(self):
+        actions = sorted((ROOT / '.github/actions').rglob('action.yml'))
+        self.assertGreaterEqual(len(actions), 1)
+        for action in actions:
+            self.assertNotRegex(
+                action.read_text(encoding='utf-8'),
+                r'\$\{\{\s*vars(?:\.|\s)',
+                f'Composite action must not use vars context: {action.relative_to(ROOT)}',
+            )
+
+    def test_wait_for_source_checks_default_timeout_covers_source_workflow(self):
+        timeout = wait_for_source_checks.__kwdefaults__['timeout']
+        self.assertGreaterEqual(timeout, 1800)
 
     def test_owner_dispatch_inventory_requires_opt_in_without_changing_prepare_inventory(self):
         control_wf = (ROOT / '.github/workflows/control-daily-releases.yml').read_text(encoding='utf-8')
