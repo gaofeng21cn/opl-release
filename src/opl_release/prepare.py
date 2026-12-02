@@ -57,7 +57,7 @@ def plan_candidate(root: Path, cfg: dict, published: dict | None) -> dict:
         current = f'{a}.{b}.{c + 1}'
 
 
-def wait_for_source_checks(repo: str, commit: str, *, source_workflows: list[str] | None = None, ignored_check_suite_id: int | None = None, timeout: int = 1200) -> None:
+def wait_for_source_checks(repo: str, commit: str, *, source_workflows: list[str] | None = None, ignored_check_suite_id: int | None = None, timeout: int = 1800) -> None:
     deadline = time.monotonic() + timeout
     first = True
     while True:
