@@ -82,6 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
     vdisp.add_argument('--run-id')
     vdisp.add_argument('--run-number')
     vdisp.add_argument('--event-path', type=Path)
+    vdisp.add_argument('--target-tag')
+    vdisp.add_argument('--expected-actor-id')
     return parser
 
 
@@ -183,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
                 run_id=args.run_id,
                 run_number=args.run_number,
                 event_path=args.event_path,
+                target_tag=args.target_tag,
+                expected_actor_id=args.expected_actor_id,
             )
             print(json.dumps(result, indent=2))
             return 0

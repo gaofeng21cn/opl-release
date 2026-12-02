@@ -1,5 +1,5 @@
 name: Verify Central Daily Dispatch
-description: Verify via authenticated GitHub API that an owner workflow run was uniquely dispatched by opl-release main schedule.
+description: Verify via authenticated GitHub API that an owner workflow run was cleanly dispatched by opl-release main schedule.
 
 inputs:
   control_run_id:
@@ -14,6 +14,14 @@ inputs:
   gh_token:
     description: Authenticated GitHub token passed to gh CLI
     required: true
+  target_tag:
+    description: Optional target release tag that must not already exist as a tag or published GitHub release
+    required: false
+    default: ''
+  expected_actor_id:
+    description: Optional expected triggering actor ID override
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -25,11 +33,21 @@ runs:
         CONTROL_RUN_ID: ${{ inputs.control_run_id }}
         RECEIVER_WORKFLOW: ${{ inputs.workflow }}
         EXPECTED_TITLE: ${{ inputs.expected_title }}
+        TARGET_TAG: ${{ inputs.target_tag }}
+        EXPECTED_ACTOR_ID: ${{ inputs.expected_actor_id }}
         OPL_FAMILY_OWNER: ${{ vars.OPL_FAMILY_OWNER || github.repository_owner }}
         PYTHONPATH: ${{ github.action_path }}/../../../src
         PYTHONDONTWRITEBYTECODE: '1'
       run: |
-        python3 -B -m opl_release verify-dispatch \
-          --control-run-id "$CONTROL_RUN_ID" \
-          --workflow "$RECEIVER_WORKFLOW" \
+        args=(
+          --control-run-id "$CONTROL_RUN_ID"
+          --workflow "$RECEIVER_WORKFLOW"
           --expected-title "$EXPECTED_TITLE"
+        )
+        if [ -n "$TARGET_TAG" ]; then
+          args+=(--target-tag "$TARGET_TAG")
+        fi
+        if [ -n "$EXPECTED_ACTOR_ID" ]; then
+          args+=(--expected-actor-id "$EXPECTED_ACTOR_ID")
+        fi
+        python3 -B -m opl_release verify-dispatch "${args[@]}"
