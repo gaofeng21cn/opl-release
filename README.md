@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/branding/opl-release-logo.png" alt="OPL Release logo" width="132" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/opl-release-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/opl-release-logo.png" />
+    <img src="assets/branding/opl-release-logo.png" alt="OPL Release logo" width="132" />
+  </picture>
 </p>
 
 # OPL Release (`gaofeng21cn/opl-release`)
