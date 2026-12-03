@@ -24,6 +24,7 @@ class ReceiptAndObserveTests(unittest.TestCase):
             'opl-netfleet',
             'u60-pro-companion',
             'opl-codex-models',
+            'opl-gateway-companion',
             'opl-fleet-cockpit',
             'one-person-lab-app',
             'one-person-lab-cloud',

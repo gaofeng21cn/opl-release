@@ -15,7 +15,7 @@
 
 ## Phase C — Completed Owner Adoption & Active Cutover
 
-1. Product Sparkle pipelines (`opl-fleet-agent`, `opl-codex-models`, `opl-netfleet`) and asynchronous qualification/deploy receipts (`one-person-lab-cloud`, `opl-netfleet`) use `gaofeng21cn/opl-release` `@v1` workflows and `opl.release-receipt.v1`.
+1. Product Sparkle pipelines (`opl-fleet-agent`, `opl-gateway-companion`, `opl-netfleet`) and asynchronous qualification/deploy receipts (`one-person-lab-cloud`, `opl-netfleet`) use `gaofeng21cn/opl-release` `@v1` workflows and `opl.release-receipt.v1`.
 2. Central daily schedule cutover (`OPL_RELEASE_CENTRAL_DAILY=true` in owner repositories paired with `enable_owner_dispatch: true` and no `observe_only` in `fleet.json`) is active for `opl-framework` (`daily-package-channel.yml`), `opl-app` (`release-nightly.yml`), and `opl-dsh` (`stable-release.yml`).
 3. Legacy cross-repo orchestration workflows (`daily-product-channel.yml`, `reusable-macos-sparkle-release.yml`), `contracts/opl-framework/product-release-owners.json`, and `scripts/product-*.py` / `scripts/package_release/product_status.py` are retired from `one-person-lab`.
 
