@@ -1,6 +1,6 @@
 # Shared release-note writer
 
-This directory owns the shared prose provider policy and fallback transport for OPL products (such as OPL DSH and One Person Lab App Stable/Nightly). It does not own product release state, evidence acceptance, or qualification.
+This directory owns the shared prose provider policy and fallback transport for OPL products (such as One Person Lab App Stable/Nightly). It does not own product release state, evidence acceptance, or qualification.
 
 Edit **[policy.json](policy.json)** once to change provider order, Gateway endpoint, reasoning effort, timeout, Copilot CLI version, or credit budget. Consumers resolve `opl-release` `main` (or pin a commit/tag) once when preparing new notes and fetch `policy.json` and `writer.mjs` from that immutable commit.
 

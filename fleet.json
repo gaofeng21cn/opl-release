@@ -19,11 +19,6 @@
       "repository": "gaofeng21cn/opl-gateway-companion"
     },
     {
-      "subject_id": "opl-dsh",
-      "repository": "gaofeng21cn/opl-dsh",
-      "enable_owner_dispatch": true
-    },
-    {
       "subject_id": "opl-fleet-cockpit",
       "repository": "gaofeng21cn/opl-fleet-cockpit"
     },
