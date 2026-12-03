@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/branding/opl-release-logo.png" alt="OPL Release logo" width="132" />
+</p>
+
 # OPL Release (`gaofeng21cn/opl-release`)
 
 Unified horizontal release platform, reusable GitHub Actions workflows, and zero-secret read-only fleet observer for One Person Lab products and packages.
