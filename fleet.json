@@ -15,8 +15,8 @@
       "enable_owner_dispatch": true
     },
     {
-      "subject_id": "opl-codex-models",
-      "repository": "gaofeng21cn/opl-codex-models"
+      "subject_id": "opl-gateway-companion",
+      "repository": "gaofeng21cn/opl-gateway-companion"
     },
     {
       "subject_id": "opl-dsh",
