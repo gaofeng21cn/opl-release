@@ -8,7 +8,7 @@
 
 # OPL Release (`gaofeng21cn/opl-release`)
 
-Unified horizontal release platform, reusable GitHub Actions workflows, and zero-secret read-only fleet observer for One Person Lab products and packages.
+Unified horizontal release platform and reusable GitHub Actions workflows for One Person Lab products and packages.
 
 ## Separation of Duties
 
@@ -21,7 +21,7 @@ Unified horizontal release platform, reusable GitHub Actions workflows, and zero
 ## Core Principles
 
 1. **Zero product hardcoding**: Channel probes and lane summaries dispatch purely by protocol (`oci`, `github_release`, `github_prerelease`, `sparkle_appcast`) and standard `opl.release-receipt.v1` artifacts—never by `product_id`.
-2. **Control vs. Observation isolation**: Only `control-daily-releases.yml` uses scoped repository write credentials; `observe-daily-releases.yml` is strictly read-only (`contents: read`, `actions: read`) with zero secrets.
+2. **Single daily controller**: `control-daily-releases.yml` owns scheduled release preparation and owner dispatch. Owner repositories retain publication authority, and the CLI remains available for explicit read-only fleet checks.
 3. **Consume released CLI & Catalog**: `opl.package.v2` publication uses the released `opl` CLI rather than checking out Framework internal source trees or pinning pre-v2 tooling commits.
 
 ## Quick CLI Usage

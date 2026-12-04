@@ -4,7 +4,7 @@
 
 1. **`one-person-lab` (OPL Framework v2)**: Owns the local runtime (`opld`, `opl.db`, Pack/Workspace/Connect/Runway/Ledger) and its own `publish-framework.yml`. It is a peer product inside `fleet.json`, not the family DevOps controller.
 2. **`opl-catalog` (Software Catalog Trust Root)**: Owns consumer-facing package metadata (`catalog-index.json`, descriptors, allowlists, signing public keys, and SLSA build provenance). It carries zero cross-repo write secrets.
-3. **`opl-release` (Horizontal Release Platform)**: Owns unified release configuration (`opl.release.v1`), standard lane receipts (`opl.release-receipt.v1`), reusable release workflows, candidate freeze/resume automation, and read-only fleet observation.
+3. **`opl-release` (Horizontal Release Platform)**: Owns unified release configuration (`opl.release.v1`), standard lane receipts (`opl.release-receipt.v1`), reusable release workflows, and candidate freeze/resume automation.
 
 ## Zero-Hardcoding Protocol Model
 
@@ -19,8 +19,8 @@
 
 ## Security Boundary
 
-- **Read-only Observer (`observe-daily-releases.yml`)**: Requires only `contents: read` and `actions: read`. Holds zero GitHub App private keys, zero Apple certificates, and zero GHCR write scopes.
-- **Control Plane (`control-daily-releases.yml`)**: Isolated to `release-control` environment / `ENABLE_DAILY_CONTROL` opt-in guard. `one-person-lab` retains the GHCR-bound `one-person-lab-packages/*` publisher (`publish-package.yml`) invoked by both public and private package owner repositories with their own scoped tokens and signing environments; `opl-release` owns cross-product daily dispatch, read-only observation, `opl.release-receipt.v1`, and `reusable-macos-sparkle-release.yml`.
+- **Read-only CLI (`opl_release observe`)**: Reads products, catalog channels, controller runs, and receipts when an operator explicitly requests a fleet report. It is not a scheduled workflow.
+- **Control Plane (`control-daily-releases.yml`)**: The dispatch job is isolated behind the `release-control` environment / `ENABLE_DAILY_CONTROL` opt-in guard. `one-person-lab` retains the GHCR-bound `one-person-lab-packages/*` publisher (`publish-package.yml`) invoked by both public and private package owner repositories with their own scoped tokens and signing environments; `opl-release` owns cross-product daily dispatch, `opl.release-receipt.v1`, and `reusable-macos-sparkle-release.yml`.
 
 ## Daily Owner Dispatch
 
@@ -32,4 +32,4 @@ For the Framework Package lane, the central controller dispatches the Framework 
 
 The controller checks for the matching owner run before issuing a POST. It verifies the same workflow, ref, dispatch event, actor and exact marker after the POST. If GitHub returns an empty response or a transport error, it checks existing runs. Reruns of the controller only reconcile the existing request. Each declared lane produces a dispatch receipt, including an `unknown` result when GitHub cannot confirm the run. Publication remains with the owner workflow.
 
-The observation report displays dispatch evidence for enabled subjects from the most recent scheduled controller run on `main`. It distinguishes a pending dispatch, a terminal job with a missing receipt, and an unknown outcome. The report shows the receipt's original attempt when a subject's job was outside a controller rerun. Product qualification and published-channel readback remain independent.
+An explicit `opl_release observe` report displays dispatch evidence for enabled subjects from the most recent scheduled controller run on `main`. It distinguishes a pending dispatch, a terminal job with a missing receipt, and an unknown outcome. The report shows the receipt's original attempt when a subject's job was outside a controller rerun. Product qualification and published-channel readback remain independent.
