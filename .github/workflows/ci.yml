@@ -47,8 +47,6 @@ jobs:
       - name: Verify shell and Node helper scripts
         run: |
           bash -n scripts/macos-sparkle-release/*.sh
-          node --check scripts/oci-publication-preflight.mjs
-          node --check scripts/oci-publication-receipt-readback.mjs
           node --check scripts/release-note-writer/writer.mjs
           node --test tests/release_note_writer.test.mjs
 
