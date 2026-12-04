@@ -1,10 +1,10 @@
 # Migration & Zero-Downtime Cutover Checklist
 
-`opl-release` `@v1` serves as the horizontal release control plane and unified fleet observer for the OPL family.
+`opl-release` `@v1` serves as the horizontal release control plane for the OPL family.
 
-## Phase A — Completed (Central Control & Read-Only Fleet Observer)
+## Phase A — Completed (Central Control)
 
-- `observe-daily-releases.yml` executes read-only observation across all `fleet.json` products (normalizing `.opl-release.json` and `product-release.json` via `opl_release.config`) and `opl-catalog/catalog-index.json`.
+- The `observe-daily-releases.yml` schedule was retired; `opl_release observe` remains available for explicit read-only fleet reports across all `fleet.json` products (normalizing `.opl-release.json` and `product-release.json` via `opl_release.config`) and `opl-catalog/catalog-index.json`.
 - `control-daily-releases.yml` is enabled on `main` (`ENABLE_DAILY_CONTROL=true`, `PACKAGE_RELEASE_APP_ID` + `PACKAGE_RELEASE_APP_PRIVATE_KEY`) and prepares `daily_patch` subjects cleanly without overriding `owner_schedule` products.
 
 ## Phase B — Completed (Catalog Wave 3 & Framework Cleanup)
