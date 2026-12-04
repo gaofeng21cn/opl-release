@@ -127,32 +127,21 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
         self.assertEqual([row['subject_id'] for row in json.loads(matrix['dispatch_subjects'])], ['enabled'])
 
     def test_node_helper_scripts_and_release_note_writer_interfaces(self):
-        for rel in (
+        for retired in (
             'scripts/oci-publication-preflight.mjs',
             'scripts/oci-publication-receipt-readback.mjs',
-            'scripts/release-note-writer/writer.mjs',
         ):
-            check = subprocess.run(['node', '--check', str(ROOT / rel)], capture_output=True, text=True)
-            self.assertEqual(check.returncode, 0, f'{rel}: {check.stderr}')
+            self.assertFalse(
+                (ROOT / retired).exists(),
+                f'Unreferenced duplicate script {retired} must remain removed',
+            )
 
-        preflight = subprocess.run(
-            ['node', str(ROOT / 'scripts/oci-publication-preflight.mjs')],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(preflight.returncode, 0)
-        self.assertIn('Usage: oci-publication-preflight.mjs', preflight.stderr)
-
-        readback = subprocess.run(
-            ['node', str(ROOT / 'scripts/oci-publication-receipt-readback.mjs'), '--unknown-flag'],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(readback.returncode, 0)
-        self.assertIn('Unknown or incomplete readback option', readback.stderr)
+        rel = 'scripts/release-note-writer/writer.mjs'
+        check = subprocess.run(['node', '--check', str(ROOT / rel)], capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, f'{rel}: {check.stderr}')
 
         writer_help = subprocess.run(
-            ['node', str(ROOT / 'scripts/release-note-writer/writer.mjs'), '--help'],
+            ['node', str(ROOT / rel), '--help'],
             capture_output=True,
             text=True,
         )
