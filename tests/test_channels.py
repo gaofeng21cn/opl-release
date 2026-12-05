@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from opl_release.channels import (
+    build_channel_qualification_receipt,
     promote_channel,
     publish_channel_snapshot,
     rollback_channel,
@@ -22,20 +23,20 @@ def _sample_manifest(snapshot_id: str, *, min_shell_abi: int = 1, base_abi: int 
         'published_at': '2026-12-05T08:20:00Z',
         'min_shell_abi': min_shell_abi,
         'desktop_carrier': {
-            'display_version': '26.12.5',
-            'updater_version': '26.12.590',
-            'standard_release_tag': 'v26.12.5',
-            'full_baseline_tag': 'v26.12.5',
-            'mirror_base_path': '/app-releases/v26.12.5',
+            'display_version': '1.0.0',
+            'updater_version': '1.0.0',
+            'standard_release_tag': 'v1.0.0',
+            'full_baseline_tag': 'v1.0.0',
+            'mirror_base_path': '/app-releases/v1.0.0',
         },
         'opl_base': {
-            'version': '0.3.36',
-            'commit': '2289087fe',
-            'archive_path': '/framework-releases/v0.3.36/opl-framework-0.3.36.tar.zst',
+            'version': '0.3.37',
+            'commit': '5de2d017f',
+            'archive_path': '/framework-releases/framework-v0.3.37/one-person-lab-framework-0.3.37.tar.gz',
             'min_shell_abi': base_abi,
         },
         'dsh_plugins': {
-            'composition_id': 'dsh-plugins-26.12.5-1',
+            'composition_id': 'opl-studio-client-0.1.32',
             'manifest_path': '/dsh-plugins/dsh-plugin-index.json',
             'reload_mode': 'renderer_reload',
         },
@@ -50,7 +51,7 @@ def _sample_manifest(snapshot_id: str, *, min_shell_abi: int = 1, base_abi: int 
 
 
 class ChannelManifestTests(unittest.TestCase):
-    def test_publish_promote_and_rollback_channel(self) -> None:
+    def test_publish_promote_unchanged_and_rollback_channel(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             channels_dir = Path(td) / 'channels'
             s1 = _sample_manifest('2026-12-05T06-00-00Z-s1')
@@ -60,10 +61,11 @@ class ChannelManifestTests(unittest.TestCase):
             self.assertEqual(read_json(channels_dir / 'canary' / 'manifest.json')['channel'], 'canary')
 
             prom1 = promote_channel(channels_dir, target_channel='stable', published_at='2026-12-05T07:00:00Z')
+            self.assertEqual(prom1['status'], 'channel_promoted')
             self.assertEqual(prom1['snapshot_id'], '2026-12-05T06-00-00Z-s1')
-            stable_doc = read_json(channels_dir / 'stable' / 'manifest.json')
-            self.assertEqual(stable_doc['channel'], 'stable')
-            self.assertEqual(stable_doc['promoted_from'], 'canary:2026-12-05T06-00-00Z-s1')
+
+            noop = promote_channel(channels_dir, target_channel='stable', published_at='2026-12-05T07:05:00Z')
+            self.assertEqual(noop['status'], 'unchanged')
 
             s2 = _sample_manifest('2026-12-05T08-00-00Z-s2', min_shell_abi=2, base_abi=2)
             publish_channel_snapshot(channels_dir, s2, update_canary=True)
@@ -82,6 +84,47 @@ class ChannelManifestTests(unittest.TestCase):
             self.assertEqual(rolled['snapshot_id'], '2026-12-05T06-00-00Z-s1')
             self.assertEqual(rolled['rolled_back_from'], '2026-12-05T08-00-00Z-s2')
 
+    def test_qualification_receipt_gates_same_digest_stable_promotion(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            channels_dir = Path(td) / 'channels'
+            s1 = _sample_manifest('2026-12-05T09-00-00Z-weekly')
+            publish_channel_snapshot(channels_dir, s1, update_canary=True)
+
+            with self.assertRaisesRegex(ReleaseError, 'requires a verified --qualification-receipt'):
+                promote_channel(channels_dir, target_channel='stable', require_qualification=True)
+
+            failed_receipt = build_channel_qualification_receipt(
+                channels_dir,
+                snapshot_id='2026-12-05T09-00-00Z-weekly',
+                clean_vm_install_login='passed',
+                ui_all_pages_walkthrough='failed',
+                ux_cognitive_review='passed',
+            )
+            with self.assertRaisesRegex(ReleaseError, 'ui_all_pages_walkthrough'):
+                promote_channel(
+                    channels_dir,
+                    target_channel='stable',
+                    qualification_receipt=failed_receipt,
+                    require_qualification=True,
+                )
+
+            passed_receipt = build_channel_qualification_receipt(
+                channels_dir,
+                snapshot_id='2026-12-05T09-00-00Z-weekly',
+                clean_vm_install_login='passed',
+                ui_all_pages_walkthrough='passed',
+                ux_cognitive_review='passed',
+            )
+            res = promote_channel(
+                channels_dir,
+                target_channel='stable',
+                qualification_receipt=passed_receipt,
+                require_qualification=True,
+                published_at='2026-12-05T10:00:00Z',
+            )
+            self.assertEqual(res['status'], 'channel_promoted')
+            self.assertTrue(res['qualification_verified'])
+
     def test_immutable_snapshot_conflict_and_shell_abi_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             channels_dir = Path(td) / 'channels'
@@ -97,27 +140,41 @@ class ChannelManifestTests(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError, 'min_shell_abi'):
                 validate_channel_manifest(bad_abi)
 
-    def test_cli_channel_commands(self) -> None:
+    def test_cli_channel_and_qualification_commands(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp_path = Path(td)
             channels_dir = tmp_path / 'channels'
             src_file = tmp_path / 'candidate.json'
+            receipt_file = tmp_path / 'qual-receipt.json'
             write_json(src_file, _sample_manifest('2026-12-05T08-20-00Z-cli'))
 
-            rc1 = cli_main([
-                'publish-channel-snapshot',
-                '--channels-dir', str(channels_dir),
-                '--input', str(src_file),
-            ])
-            self.assertEqual(rc1, 0)
-
-            rc2 = cli_main([
-                'promote-channel',
-                '--channels-dir', str(channels_dir),
-                '--target-channel', 'stable',
-                '--published-at', '2026-12-05T08:25:00Z',
-            ])
-            self.assertEqual(rc2, 0)
+            self.assertEqual(
+                cli_main(['publish-channel-snapshot', '--channels-dir', str(channels_dir), '--input', str(src_file)]),
+                0,
+            )
+            self.assertEqual(
+                cli_main([
+                    'emit-channel-qualification',
+                    '--channels-dir', str(channels_dir),
+                    '--snapshot-id', '2026-12-05T08-20-00Z-cli',
+                    '--clean-vm-install-login', 'passed',
+                    '--ui-all-pages-walkthrough', 'passed',
+                    '--ux-cognitive-review', 'passed',
+                    '--output', str(receipt_file),
+                ]),
+                0,
+            )
+            self.assertEqual(
+                cli_main([
+                    'promote-channel',
+                    '--channels-dir', str(channels_dir),
+                    '--target-channel', 'stable',
+                    '--qualification-receipt', str(receipt_file),
+                    '--require-qualification',
+                    '--published-at', '2026-12-05T08:25:00Z',
+                ]),
+                0,
+            )
             self.assertEqual(read_json(channels_dir / 'stable' / 'manifest.json')['snapshot_id'], '2026-12-05T08-20-00Z-cli')
 
 

@@ -1,4 +1,4 @@
-"""Atomic Canary/Stable channel manifest snapshot publication, promotion, and rollback."""
+"""Atomic Canary/Stable channel manifest snapshot publication, qualification gating, promotion, and rollback."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -11,7 +11,9 @@ from typing import Any
 from .common import ReleaseError, read_json, write_json
 
 MANIFEST_SCHEMA = 'opl_channel_manifest.v1'
+QUALIFICATION_RECEIPT_SCHEMA = 'opl.channel-qualification-receipt.v1'
 SNAPSHOT_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$')
+SHA256_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
 VALID_CHANNELS = ('stable', 'canary', 'snapshot')
 REQUIRED_FIELDS = (
     'schema',
@@ -24,6 +26,11 @@ REQUIRED_FIELDS = (
     'dsh_plugins',
     'runtime_engines',
     'catalog_snapshot',
+)
+REQUIRED_QUALIFICATION_GATES = (
+    'clean_vm_install_login',
+    'ui_all_pages_walkthrough',
+    'ux_cognitive_review',
 )
 
 
@@ -73,6 +80,76 @@ def validate_channel_manifest(payload: Any, *, expected_channel: str | None = No
     return payload
 
 
+def build_channel_qualification_receipt(
+    channels_dir: Path | str,
+    *,
+    snapshot_id: str,
+    clean_vm_install_login: str,
+    ui_all_pages_walkthrough: str,
+    ux_cognitive_review: str,
+    run_url: str | None = None,
+    ui_atlas_ref: str | None = None,
+    qualified_at: str | None = None,
+) -> dict[str, Any]:
+    root = Path(channels_dir)
+    snapshot_path = root / 'snapshots' / f'{snapshot_id}.json'
+    if not snapshot_path.exists():
+        raise ReleaseError(f'Snapshot not found for qualification receipt: {snapshot_path}')
+    snap_doc = validate_channel_manifest(read_json(snapshot_path), expected_channel='snapshot')
+    gates = {
+        'clean_vm_install_login': clean_vm_install_login,
+        'ui_all_pages_walkthrough': ui_all_pages_walkthrough,
+        'ux_cognitive_review': ux_cognitive_review,
+    }
+    for gate_name, gate_val in gates.items():
+        if gate_val not in ('passed', 'failed'):
+            raise ReleaseError(f'Gate {gate_name} must be passed or failed, got {gate_val!r}')
+    overall = 'passed' if all(v == 'passed' for v in gates.values()) else 'failed'
+    receipt: dict[str, Any] = {
+        'schema': QUALIFICATION_RECEIPT_SCHEMA,
+        'snapshot_id': snapshot_id,
+        'snapshot_digest': manifest_digest(snap_doc),
+        'status': overall,
+        'qualified_at': qualified_at or _utc_now_iso(),
+        'gates': gates,
+    }
+    if run_url:
+        receipt['run_url'] = run_url
+    if ui_atlas_ref:
+        receipt['ui_atlas_ref'] = ui_atlas_ref
+    return receipt
+
+
+def validate_channel_qualification_receipt(
+    receipt: Any,
+    *,
+    expected_snapshot_id: str,
+    expected_snapshot_digest: str,
+) -> dict[str, Any]:
+    if not isinstance(receipt, dict):
+        raise ReleaseError('Channel qualification receipt must be a JSON object')
+    if receipt.get('schema') != QUALIFICATION_RECEIPT_SCHEMA:
+        raise ReleaseError(f"Unsupported qualification receipt schema: {receipt.get('schema')!r}")
+    if receipt.get('snapshot_id') != expected_snapshot_id:
+        raise ReleaseError(
+            f"Qualification receipt snapshot_id mismatch: {receipt.get('snapshot_id')!r} != {expected_snapshot_id!r}"
+        )
+    digest = receipt.get('snapshot_digest')
+    if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest) or digest != expected_snapshot_digest:
+        raise ReleaseError(
+            f'Qualification receipt snapshot_digest mismatch for {expected_snapshot_id}: {digest!r} != {expected_snapshot_digest!r}'
+        )
+    gates = receipt.get('gates')
+    if not isinstance(gates, dict):
+        raise ReleaseError('Qualification receipt missing gates object')
+    failed_gates = [g for g in REQUIRED_QUALIFICATION_GATES if gates.get(g) != 'passed']
+    if receipt.get('status') != 'passed' or failed_gates:
+        raise ReleaseError(
+            f'Snapshot {expected_snapshot_id} failed Stable qualification gates: {failed_gates or [receipt.get("status")]}'
+        )
+    return receipt
+
+
 def publish_channel_snapshot(
     channels_dir: Path | str,
     manifest_payload: dict[str, Any],
@@ -118,6 +195,8 @@ def promote_channel(
     snapshot_id: str | None = None,
     target_channel: str = 'stable',
     published_at: str | None = None,
+    qualification_receipt: dict[str, Any] | None = None,
+    require_qualification: bool = False,
 ) -> dict[str, Any]:
     if target_channel not in ('stable', 'canary'):
         raise ReleaseError(f'Unsupported promotion target channel: {target_channel!r}')
@@ -139,13 +218,34 @@ def promote_channel(
     if not snapshot_path.exists():
         raise ReleaseError(f'Snapshot not found: {snapshot_path}')
 
-    base_doc = validate_channel_manifest(read_json(snapshot_path))
+    base_doc = validate_channel_manifest(read_json(snapshot_path), expected_channel='snapshot')
+    base_digest = manifest_digest(base_doc)
+
+    if require_qualification and qualification_receipt is None:
+        raise ReleaseError('Stable channel promotion requires a verified --qualification-receipt')
+    if qualification_receipt is not None:
+        validate_channel_qualification_receipt(
+            qualification_receipt,
+            expected_snapshot_id=snapshot_id,
+            expected_snapshot_digest=base_digest,
+        )
+
     target_path = root / target_channel / 'manifest.json'
     previous_snapshot_id = None
     if target_path.exists():
         prev = read_json(target_path)
         if isinstance(prev, dict):
             previous_snapshot_id = prev.get('snapshot_id')
+            if previous_snapshot_id == snapshot_id:
+                return {
+                    'status': 'unchanged',
+                    'channel': target_channel,
+                    'snapshot_id': snapshot_id,
+                    'previous_snapshot_id': previous_snapshot_id,
+                    'manifest_path': str(target_path),
+                    'manifest_digest': manifest_digest(prev),
+                    'min_shell_abi': prev.get('min_shell_abi', base_doc['min_shell_abi']),
+                }
 
     promoted_doc = dict(base_doc)
     promoted_doc['channel'] = target_channel
@@ -164,6 +264,7 @@ def promote_channel(
         'manifest_path': str(target_path),
         'manifest_digest': manifest_digest(promoted_doc),
         'min_shell_abi': promoted_doc['min_shell_abi'],
+        'qualification_verified': qualification_receipt is not None,
     }
 
 

@@ -1,0 +1,66 @@
+{
+  "title": "OPL Channel Qualification Receipt (v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "snapshot_id",
+    "snapshot_digest",
+    "status",
+    "qualified_at",
+    "gates"
+  ],
+  "properties": {
+    "schema": {
+      "const": "opl.channel-qualification-receipt.v1"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
+    },
+    "snapshot_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["passed", "failed"]
+    },
+    "qualified_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "run_url": {
+      "type": "string"
+    },
+    "ui_atlas_ref": {
+      "type": "string"
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "clean_vm_install_login",
+        "ui_all_pages_walkthrough",
+        "ux_cognitive_review"
+      ],
+      "properties": {
+        "clean_vm_install_login": {
+          "type": "string",
+          "enum": ["passed", "failed"]
+        },
+        "ui_all_pages_walkthrough": {
+          "type": "string",
+          "enum": ["passed", "failed"]
+        },
+        "ux_cognitive_review": {
+          "type": "string",
+          "enum": ["passed", "failed"]
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

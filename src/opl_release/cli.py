@@ -7,7 +7,12 @@ import os
 from pathlib import Path
 import sys
 
-from .channels import promote_channel, publish_channel_snapshot, rollback_channel
+from .channels import (
+    build_channel_qualification_receipt,
+    promote_channel,
+    publish_channel_snapshot,
+    rollback_channel,
+)
 from .common import ReleaseError, configure_token_refresh_from_env, read_json, write_json
 from .config import load_release_config_from_dir, validate_fleet_manifest
 from .dispatch import dispatch_configured_owner
@@ -92,10 +97,23 @@ def build_parser() -> argparse.ArgumentParser:
     pub_snap.add_argument('--no-canary', action='store_true')
     pub_snap.add_argument('--output', type=Path)
 
+    emit_qual = sub.add_parser('emit-channel-qualification', help='Emit a bound opl.channel-qualification-receipt.v1 for a snapshot')
+    emit_qual.add_argument('--channels-dir', type=Path, default=Path('channels'))
+    emit_qual.add_argument('--snapshot-id', required=True)
+    emit_qual.add_argument('--clean-vm-install-login', required=True, choices=['passed', 'failed'])
+    emit_qual.add_argument('--ui-all-pages-walkthrough', required=True, choices=['passed', 'failed'])
+    emit_qual.add_argument('--ux-cognitive-review', required=True, choices=['passed', 'failed'])
+    emit_qual.add_argument('--run-url')
+    emit_qual.add_argument('--ui-atlas-ref')
+    emit_qual.add_argument('--qualified-at')
+    emit_qual.add_argument('--output', type=Path, required=True)
+
     prom = sub.add_parser('promote-channel', help='Atomically promote a validated snapshot (or current canary) to stable/canary without rebuilding')
     prom.add_argument('--channels-dir', type=Path, default=Path('channels'))
     prom.add_argument('--snapshot-id')
     prom.add_argument('--target-channel', default='stable', choices=['stable', 'canary'])
+    prom.add_argument('--qualification-receipt', type=Path)
+    prom.add_argument('--require-qualification', action='store_true')
     prom.add_argument('--published-at')
     prom.add_argument('--output', type=Path)
 
@@ -223,12 +241,30 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2))
             return 0
 
+        if args.command == 'emit-channel-qualification':
+            receipt = build_channel_qualification_receipt(
+                args.channels_dir,
+                snapshot_id=args.snapshot_id,
+                clean_vm_install_login=args.clean_vm_install_login,
+                ui_all_pages_walkthrough=args.ui_all_pages_walkthrough,
+                ux_cognitive_review=args.ux_cognitive_review,
+                run_url=args.run_url,
+                ui_atlas_ref=args.ui_atlas_ref,
+                qualified_at=args.qualified_at,
+            )
+            write_json(args.output, receipt)
+            print(json.dumps(receipt, indent=2))
+            return 0
+
         if args.command == 'promote-channel':
+            qual_payload = read_json(args.qualification_receipt) if args.qualification_receipt else None
             result = promote_channel(
                 args.channels_dir,
                 snapshot_id=args.snapshot_id,
                 target_channel=args.target_channel,
                 published_at=args.published_at,
+                qualification_receipt=qual_payload,
+                require_qualification=args.require_qualification,
             )
             if args.output:
                 write_json(args.output, result)
