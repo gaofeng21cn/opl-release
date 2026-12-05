@@ -33,6 +33,7 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
                 'reusable-emit-receipt.yml',
                 'reusable-macos-sparkle-release.yml',
                 'reusable-prepare-release.yml',
+                'weekly-promote-stable.yml',
             ],
         )
         for wf in workflows:

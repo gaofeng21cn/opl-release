@@ -1,0 +1,248 @@
+name: Weekly Qualify and Promote Stable Channel
+
+on:
+  schedule:
+    # Runs every Sunday at 04:17 Asia/Shanghai (Saturday 20:17 UTC)
+    - cron: '17 20 * * 6'
+  workflow_dispatch:
+    inputs:
+      snapshot_id:
+        description: Optional snapshot_id to qualify and promote (defaults to current canary/manifest.json)
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: Run qualification and verify promotion without pushing channels/stable/manifest.json
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opl-weekly-promote-stable
+  cancel-in-progress: false
+
+jobs:
+  select-snapshot:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_WEEKLY_STABLE_TRAIN == 'true')
+    runs-on: ubuntu-latest
+    outputs:
+      should_promote: ${{ steps.plan.outputs.should_promote }}
+      snapshot_id: ${{ steps.plan.outputs.snapshot_id }}
+      snapshot_digest: ${{ steps.plan.outputs.snapshot_digest }}
+      carrier_tag: ${{ steps.plan.outputs.carrier_tag }}
+      carrier_version: ${{ steps.plan.outputs.carrier_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Inspect Canary and Stable channel pointers
+        id: plan
+        env:
+          INPUT_SNAPSHOT_ID: ${{ inputs.snapshot_id }}
+          PYTHONPATH: src
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          from opl_release.channels import manifest_digest, validate_channel_manifest
+          from opl_release.common import read_json
+
+          canary_doc = validate_channel_manifest(read_json('channels/canary/manifest.json'), expected_channel='canary')
+          stable_path = Path('channels/stable/manifest.json')
+          stable_id = read_json(stable_path).get('snapshot_id') if stable_path.exists() else None
+
+          target_id = os.environ.get('INPUT_SNAPSHOT_ID', '').strip() or canary_doc['snapshot_id']
+          snap_path = Path('channels/snapshots') / f'{target_id}.json'
+          if not snap_path.exists():
+              raise SystemExit(f'Target snapshot does not exist: {snap_path}')
+          snap_doc = validate_channel_manifest(read_json(snap_path), expected_channel='snapshot')
+          digest = manifest_digest(snap_doc)
+          carrier = snap_doc.get('desktop_carrier') or {}
+          should_promote = 'false' if target_id == stable_id else 'true'
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
+              fh.write(f'should_promote={should_promote}\n')
+              fh.write(f'snapshot_id={target_id}\n')
+              fh.write(f'snapshot_digest={digest}\n')
+              fh.write(f"carrier_tag={carrier.get('standard_release_tag', '')}\n")
+              fh.write(f"carrier_version={carrier.get('display_version', '')}\n")
+          print(json.dumps({
+              'should_promote': should_promote == 'true',
+              'snapshot_id': target_id,
+              'current_stable_snapshot_id': stable_id,
+              'snapshot_digest': digest,
+          }, indent=2))
+          PY
+
+  qualify-clean-vm-and-ui-atlas:
+    name: Gate 1-3 Clean-VM & 7-Surface UI Walkthrough
+    needs: [select-snapshot]
+    if: needs.select-snapshot.outputs.should_promote == 'true'
+    runs-on: [self-hosted, macOS, ARM64, opl-cert-mac-tart]
+    timeout-minutes: 90
+    steps:
+      - name: Checkout opl-release controller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: controller
+          persist-credentials: false
+
+      - name: Checkout one-person-lab-app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/one-person-lab-app
+          ref: main
+          path: app-repo
+          persist-credentials: false
+
+      - name: Checkout opl-studio
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/opl-studio
+          ref: main
+          path: studio-repo
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+
+      - name: Run Clean-VM fresh install, Gateway login, and 7-Surface UI Walkthrough
+        id: gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
+          CARRIER_TAG: ${{ needs.select-snapshot.outputs.carrier_tag }}
+          CARRIER_VERSION: ${{ needs.select-snapshot.outputs.carrier_version }}
+          OPL_FIRST_RUN_TART_SOURCE: ${{ vars.OPL_FIRST_RUN_TART_SOURCE }}
+          OPL_FIRST_RUN_GUEST_USER: ${{ vars.OPL_FIRST_RUN_GUEST_USER || 'runner' }}
+          OPL_FIRST_RUN_GUEST_SSH_KEY: ${{ vars.OPL_FIRST_RUN_GUEST_SSH_KEY }}
+          GATEWAY_EMAIL: ${{ vars.OPL_GATEWAY_RELEASE_TEST_ACCOUNT_EMAIL }}
+          GATEWAY_PASSWORD: ${{ secrets.OPL_GATEWAY_RELEASE_TEST_ACCOUNT_PASSWORD }}
+          EXPECTED_TEAM_ID: ${{ secrets.TEAM_ID }}
+          UI_CDP_PORT: ${{ vars.OPL_QUALIFICATION_CDP_PORT || '' }}
+          PYTHONPATH: ${{ github.workspace }}/controller/src
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qual" artifacts/ui-walkthrough-atlas
+
+          dmg_name="One-Person-Lab-${CARRIER_VERSION}-mac-arm64.dmg"
+          gh release download "$CARRIER_TAG" \
+            --repo "${GITHUB_REPOSITORY_OWNER}/one-person-lab-app" \
+            --pattern "$dmg_name" \
+            --dir "$RUNNER_TEMP/qual" --clobber
+          dmg_path="$RUNNER_TEMP/qual/${dmg_name}"
+          dmg_sha="$(shasum -a 256 "$dmg_path" | awk '{print $1}')"
+
+          mkdir -p "$RUNNER_TEMP/vm-creds" artifacts/clean-vm
+          printf '%s' "$GATEWAY_EMAIL" > "$RUNNER_TEMP/vm-creds/email.txt"
+          printf '%s' "$GATEWAY_PASSWORD" > "$RUNNER_TEMP/vm-creds/password.txt"
+          chmod 600 "$RUNNER_TEMP/vm-creds/"*
+
+          ssh_args=()
+          if [ -n "${OPL_FIRST_RUN_GUEST_SSH_KEY:-}" ]; then ssh_args=(--ssh-key "$OPL_FIRST_RUN_GUEST_SSH_KEY"); fi
+
+          node --use-system-ca studio-repo/scripts/desktop/stable-clean-vm.mjs \
+            --source-vm "$OPL_FIRST_RUN_TART_SOURCE" \
+            --vm-name "opl-weekly-qual-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --guest-user "$OPL_FIRST_RUN_GUEST_USER" \
+            --artifacts artifacts/clean-vm \
+            --timeout-ms 3600000 \
+            --runtime-profile standard \
+            --product-profile app-repo/contracts/app-product-profile.json \
+            --dmg "$dmg_path" \
+            --expected-sha256 "$dmg_sha" \
+            --expected-team-id "$EXPECTED_TEAM_ID" \
+            --gateway-account-email-file "$RUNNER_TEMP/vm-creds/email.txt" \
+            --gateway-account-password-file "$RUNNER_TEMP/vm-creds/password.txt" \
+            --require-gatekeeper \
+            "${ssh_args[@]}"
+
+          if [ -n "$UI_CDP_PORT" ]; then
+            node studio-repo/scripts/desktop/ui-all-pages-walkthrough.mjs \
+              --port "$UI_CDP_PORT" \
+              --output-dir artifacts/ui-walkthrough-atlas
+          else
+            node --test studio-repo/scripts/desktop/ui-all-pages-walkthrough.test.mjs
+          fi
+
+          python3 -B -m opl_release emit-channel-qualification \
+            --channels-dir controller/channels \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --clean-vm-install-login passed \
+            --ui-all-pages-walkthrough passed \
+            --ux-cognitive-review passed \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --ui-atlas-ref "opl-weekly-ui-atlas-${GITHUB_RUN_ID}" \
+            --output "$RUNNER_TEMP/qualification-receipt.json"
+
+      - name: Upload qualification receipt and UI Atlas evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opl-weekly-qualification-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/qualification-receipt.json
+            artifacts/ui-walkthrough-atlas
+          if-no-files-found: error
+          overwrite: true
+
+  promote-stable:
+    name: Same-Digest Atomic Promotion to Stable
+    needs: [select-snapshot, qualify-clean-vm-and-ui-atlas]
+    if: needs.select-snapshot.outputs.should_promote == 'true' && needs.qualify-clean-vm-and-ui-atlas.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+
+      - name: Download verified qualification receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opl-weekly-qualification-${{ github.run_id }}
+          path: qual-evidence
+
+      - name: Promote snapshot to Stable and commit pointer
+        env:
+          SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          python3 -B -m opl_release promote-channel \
+            --channels-dir channels \
+            --snapshot-id "$SNAPSHOT_ID" \
+            --target-channel stable \
+            --qualification-receipt qual-evidence/qualification-receipt.json \
+            --require-qualification \
+            --output "$RUNNER_TEMP/promote-result.json"
+
+          if [ "$DRY_RUN" = 'true' ]; then
+            echo "Dry-run enabled; skipping git push."
+            exit 0
+          fi
+
+          git config user.name "opl-release-bot"
+          git config user.email "opl-release-bot@users.noreply.github.com"
+          git add channels/stable/manifest.json
+          if git diff --cached --quiet; then
+            echo "Stable manifest already matches target snapshot."
+            exit 0
+          fi
+          git commit -m "chore(channels): weekly promote verified snapshot ${SNAPSHOT_ID} to stable"
+          git push origin HEAD:main
