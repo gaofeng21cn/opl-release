@@ -1,24 +1,26 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-05T08-25-00Z-baseline",
-  "published_at": "2026-12-05T08:25:00Z",
+  "snapshot_id": "2026-12-05T08-50-00Z-v26.12.5",
+  "published_at": "2026-12-05T08:50:00Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "26.12.5",
-    "updater_version": "26.12.590",
+    "updater_version": "26.12.591",
+    "shell_fingerprint": "sha256:fc98361868e6bb7ba340048f3a0dc972c28aba4fbd914169affe52903ab53d2e",
     "standard_release_tag": "v26.12.5",
     "full_baseline_tag": "v26.12.5",
     "mirror_base_path": "/app-releases/v26.12.5"
   },
   "opl_base": {
-    "version": "0.3.36",
-    "commit": "2289087fe",
-    "archive_path": "/framework-releases/v0.3.36/opl-framework-0.3.36.tar.zst",
+    "version": "0.3.37",
+    "commit": "5de2d017f18ba72f72978c8b5e35172a7f2253ee",
+    "archive_path": "/framework-releases/framework-v0.3.37/one-person-lab-framework-0.3.37.tar.gz",
+    "sha256": "2155a999e32b2c272e719ec46633b9ce1fbff7595e93bcb5e62fc4411b03232a",
     "min_shell_abi": 1
   },
   "dsh_plugins": {
-    "composition_id": "opl-studio-client-0.1.32",
+    "composition_id": "opl-studio-client-0.1.32+opl-agy-native-0.1.6",
     "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
     "reload_mode": "renderer_reload"
   },
