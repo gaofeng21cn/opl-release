@@ -1,0 +1,97 @@
+{
+  "title": "OPL Channel Manifest (v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "channel",
+    "snapshot_id",
+    "published_at",
+    "min_shell_abi",
+    "desktop_carrier",
+    "opl_base",
+    "dsh_plugins",
+    "runtime_engines",
+    "catalog_snapshot"
+  ],
+  "properties": {
+    "schema": {
+      "const": "opl_channel_manifest.v1"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["stable", "canary", "snapshot"]
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$"
+    },
+    "published_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "promoted_from": {
+      "type": "string"
+    },
+    "rolled_back_from": {
+      "type": "string"
+    },
+    "min_shell_abi": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "desktop_carrier": {
+      "type": "object",
+      "required": ["display_version", "updater_version", "standard_release_tag", "full_baseline_tag", "mirror_base_path"],
+      "properties": {
+        "display_version": { "type": "string" },
+        "updater_version": { "type": "string" },
+        "shell_fingerprint": { "type": "string" },
+        "standard_release_tag": { "type": "string" },
+        "full_baseline_tag": { "type": "string" },
+        "mirror_base_path": { "type": "string" }
+      }
+    },
+    "opl_base": {
+      "type": "object",
+      "required": ["version", "min_shell_abi"],
+      "properties": {
+        "version": { "type": "string" },
+        "commit": { "type": "string" },
+        "archive_path": { "type": "string" },
+        "sha256": { "type": "string" },
+        "min_shell_abi": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "dsh_plugins": {
+      "type": "object",
+      "required": ["composition_id", "manifest_path", "reload_mode"],
+      "properties": {
+        "composition_id": { "type": "string" },
+        "manifest_path": { "type": "string" },
+        "sha256": { "type": "string" },
+        "reload_mode": {
+          "type": "string",
+          "enum": ["renderer_reload", "host_restart"]
+        }
+      }
+    },
+    "runtime_engines": {
+      "type": "object",
+      "required": ["codex_cli", "agy_cli"],
+      "properties": {
+        "codex_cli": { "type": "object" },
+        "agy_cli": { "type": "object" }
+      }
+    },
+    "catalog_snapshot": {
+      "type": "object",
+      "required": ["index_path"],
+      "properties": {
+        "commit": { "type": "string" },
+        "index_path": { "type": "string" },
+        "sha256": { "type": "string" }
+      }
+    }
+  }
+}

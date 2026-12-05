@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 
+from .channels import promote_channel, publish_channel_snapshot, rollback_channel
 from .common import ReleaseError, configure_token_refresh_from_env, read_json, write_json
 from .config import load_release_config_from_dir, validate_fleet_manifest
 from .dispatch import dispatch_configured_owner
@@ -84,6 +85,26 @@ def build_parser() -> argparse.ArgumentParser:
     vdisp.add_argument('--event-path', type=Path)
     vdisp.add_argument('--target-tag')
     vdisp.add_argument('--expected-actor-id')
+
+    pub_snap = sub.add_parser('publish-channel-snapshot', help='Publish an immutable channel snapshot and optionally update canary')
+    pub_snap.add_argument('--channels-dir', type=Path, default=Path('channels'))
+    pub_snap.add_argument('--input', type=Path, required=True)
+    pub_snap.add_argument('--no-canary', action='store_true')
+    pub_snap.add_argument('--output', type=Path)
+
+    prom = sub.add_parser('promote-channel', help='Atomically promote a validated snapshot (or current canary) to stable/canary without rebuilding')
+    prom.add_argument('--channels-dir', type=Path, default=Path('channels'))
+    prom.add_argument('--snapshot-id')
+    prom.add_argument('--target-channel', default='stable', choices=['stable', 'canary'])
+    prom.add_argument('--published-at')
+    prom.add_argument('--output', type=Path)
+
+    rb = sub.add_parser('rollback-channel', help='Atomically roll back a channel pointer to a previous immutable snapshot')
+    rb.add_argument('--channels-dir', type=Path, default=Path('channels'))
+    rb.add_argument('--to-snapshot-id', required=True)
+    rb.add_argument('--target-channel', default='stable', choices=['stable', 'canary'])
+    rb.add_argument('--published-at')
+    rb.add_argument('--output', type=Path)
     return parser
 
 
@@ -188,6 +209,41 @@ def main(argv: list[str] | None = None) -> int:
                 target_tag=args.target_tag,
                 expected_actor_id=args.expected_actor_id,
             )
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == 'publish-channel-snapshot':
+            result = publish_channel_snapshot(
+                args.channels_dir,
+                read_json(args.input),
+                update_canary=not args.no_canary,
+            )
+            if args.output:
+                write_json(args.output, result)
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == 'promote-channel':
+            result = promote_channel(
+                args.channels_dir,
+                snapshot_id=args.snapshot_id,
+                target_channel=args.target_channel,
+                published_at=args.published_at,
+            )
+            if args.output:
+                write_json(args.output, result)
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == 'rollback-channel':
+            result = rollback_channel(
+                args.channels_dir,
+                to_snapshot_id=args.to_snapshot_id,
+                target_channel=args.target_channel,
+                published_at=args.published_at,
+            )
+            if args.output:
+                write_json(args.output, result)
             print(json.dumps(result, indent=2))
             return 0
     except ReleaseError as exc:

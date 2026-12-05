@@ -1,0 +1,41 @@
+{
+  "schema": "opl_channel_manifest.v1",
+  "channel": "snapshot",
+  "snapshot_id": "2026-12-05T08-25-00Z-baseline",
+  "published_at": "2026-12-05T08:25:00Z",
+  "min_shell_abi": 1,
+  "desktop_carrier": {
+    "display_version": "26.12.5",
+    "updater_version": "26.12.590",
+    "standard_release_tag": "v26.12.5",
+    "full_baseline_tag": "v26.12.5",
+    "mirror_base_path": "/app-releases/v26.12.5"
+  },
+  "opl_base": {
+    "version": "0.3.36",
+    "commit": "2289087fe",
+    "archive_path": "/framework-releases/v0.3.36/opl-framework-0.3.36.tar.zst",
+    "min_shell_abi": 1
+  },
+  "dsh_plugins": {
+    "composition_id": "opl-studio-client-0.1.32",
+    "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
+    "reload_mode": "renderer_reload"
+  },
+  "runtime_engines": {
+    "codex_cli": {
+      "version": "0.174.0",
+      "package_url": "/runtime-deps/codex/codex-0.174.0.tgz",
+      "shasum": "3062d3048a5e9e2077782fca8cf9ca7721e17317",
+      "integrity": "sha512-lPOTUPn9688OtXstkfYbllzTrvOjdQQO5n6Z9k6+H6R4G8Yn6ZIJULBlDoDCEmZkQkRhJB0eohT2i7PjjYjxTQ=="
+    },
+    "agy_cli": {
+      "version": "1.5.24",
+      "fallback_harness": "embedded_gemini_l2",
+      "manifest_url": "/runtime-deps/manifest.json"
+    }
+  },
+  "catalog_snapshot": {
+    "index_path": "/catalog/catalog-index.json"
+  }
+}
