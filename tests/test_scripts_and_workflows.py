@@ -65,6 +65,12 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
                 f'Retired zero-caller workflow {retired} must remain removed',
             )
 
+        weekly_wf = (ROOT / '.github/workflows/weekly-promote-stable.yml').read_text(encoding='utf-8')
+        self.assertIn('targets=qualify-snapshot', weekly_wf)
+        self.assertNotIn('opl-cert-mac-tart', weekly_wf)
+        assemble_wf = (ROOT / '.github/workflows/assemble-canary-snapshot.yml').read_text(encoding='utf-8')
+        self.assertIn('assemble-canary-snapshot', assemble_wf)
+
     def test_verify_dispatch_action_loads_cli_from_receiver_checkout(self):
         action_path = ROOT / '.github/actions/verify-dispatch'
         action = (action_path / 'action.yml').read_text(encoding='utf-8')

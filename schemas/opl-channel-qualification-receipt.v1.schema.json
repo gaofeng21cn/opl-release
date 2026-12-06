@@ -55,7 +55,7 @@
         },
         "ux_cognitive_review": {
           "type": "string",
-          "enum": ["passed", "failed"]
+          "enum": ["passed", "optional", "failed"]
         }
       }
     },

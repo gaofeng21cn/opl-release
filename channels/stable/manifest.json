@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "stable",
-  "snapshot_id": "2026-12-06T15-16-18Z-fw0.3.38-0b184a0",
-  "published_at": "2026-12-06T15:16:18Z",
+  "snapshot_id": "2026-12-06T15-58-42Z-fw0.3.38-0b184a0",
+  "published_at": "2026-12-06T15:58:42Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.0.0",
@@ -40,7 +40,7 @@
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
     "catalog_commit": "0b184a0b8bd6f329d2c70acd0864725b2f9fb398",
-    "official_profile_digest": "sha256:7f6a3e36797f0d2e4bec27dbfa100b91db8187116ae5d09bd3ac54f708caefe1"
+    "official_profile_digest": "sha256:46549ba86f92a75e499541bfef0d0b948c61168697445cd12d877d1255d7b452"
   },
-  "promoted_from": "snapshot:2026-12-06T15-16-18Z-fw0.3.38-0b184a0"
+  "promoted_from": "snapshot:2026-12-06T15-58-42Z-fw0.3.38-0b184a0"
 }

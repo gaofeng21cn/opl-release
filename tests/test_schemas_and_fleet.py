@@ -33,6 +33,8 @@ class SchemaAndFleetTests(unittest.TestCase):
             'opl-release.v1.schema.json',
             'opl-release-receipt.v1.schema.json',
             'release-fleet.v1.schema.json',
+            'opl-channel-manifest.v1.schema.json',
+            'opl-channel-qualification-receipt.v1.schema.json',
         ):
             doc = json.loads((ROOT / 'schemas' / name).read_text(encoding='utf-8'))
             self.assertIn('properties', doc)

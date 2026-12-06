@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -226,6 +227,56 @@ class ChannelManifestTests(unittest.TestCase):
                 published_at='2026-12-06T10:50:00Z',
             )
             self.assertEqual(prom['status'], 'channel_promoted')
+
+            failed_ux = build_channel_qualification_receipt(
+                channels_dir,
+                snapshot_id='2026-12-06T10-45-00Z-fw0.3.38',
+                clean_vm_install_login='passed',
+                ui_all_pages_walkthrough='passed',
+                ux_cognitive_review='failed',
+            )
+            self.assertEqual(failed_ux['status'], 'failed')
+            with self.assertRaisesRegex(ReleaseError, 'ux_cognitive_review'):
+                promote_channel(
+                    channels_dir,
+                    target_channel='stable',
+                    qualification_receipt=failed_ux,
+                    require_qualification=True,
+                )
+
+    def test_official_profile_digest_reads_nested_manifest_and_ignores_private_or_retired(self) -> None:
+        from opl_release.assemble_snapshot import compute_official_profile_digest
+
+        base_catalog = {
+            'packages': [
+                {
+                    'package_id': 'pkg-a',
+                    'visibility': 'public',
+                    'payload_sha256': 'sha256:' + '1' * 64,
+                    'manifest': {'v2_release': {'version': '1.0.0', 'payload_sha256': 'sha256:' + '1' * 64}},
+                },
+                {
+                    'package_id': 'pkg-priv',
+                    'visibility': 'authorized_only',
+                    'payload_sha256': 'sha256:' + '2' * 64,
+                    'manifest': {'v2_release': {'version': '2.0.0'}},
+                },
+                {
+                    'package_id': 'pkg-retired',
+                    'visibility': 'public',
+                    'payload_sha256': 'sha256:' + '3' * 64,
+                    'manifest': {'publication_channel_admission': 'retired', 'v2_release': {'version': '0.1.0'}},
+                },
+            ]
+        }
+        d1 = compute_official_profile_digest(base_catalog)
+        mutated_private = json.loads(json.dumps(base_catalog))
+        mutated_private['packages'][1]['payload_sha256'] = 'sha256:' + '9' * 64
+        self.assertEqual(d1, compute_official_profile_digest(mutated_private))
+
+        mutated_public = json.loads(json.dumps(base_catalog))
+        mutated_public['packages'][0]['payload_sha256'] = 'sha256:' + '8' * 64
+        self.assertNotEqual(d1, compute_official_profile_digest(mutated_public))
 
 
 if __name__ == '__main__':
