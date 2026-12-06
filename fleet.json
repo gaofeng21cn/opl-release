@@ -33,7 +33,7 @@
     {
       "subject_id": "opl-app",
       "repository": "gaofeng21cn/one-person-lab-app",
-      "enable_owner_dispatch": true
+      "enable_owner_dispatch": false
     },
     {
       "subject_id": "opl-fleet-agent",
