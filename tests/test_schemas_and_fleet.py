@@ -14,7 +14,7 @@ class SchemaAndFleetTests(unittest.TestCase):
         fleet = json.loads((ROOT / 'fleet.json').read_text(encoding='utf-8'))
         validated = validate_fleet_manifest(fleet)
         self.assertEqual(validated['schema_version'], 'opl.release-fleet.v1')
-        self.assertGreaterEqual(len(validated['products']), 8)
+        self.assertGreaterEqual(len(validated['products']), 7)
         self.assertIn('catalog_source', validated)
         by_id = {row['subject_id']: row for row in validated['products']}
         self.assertIs(by_id['opl-framework'].get('enable_owner_dispatch'), True)

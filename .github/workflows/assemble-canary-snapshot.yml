@@ -1,0 +1,73 @@
+name: Assemble Canary Channel Snapshot
+
+on:
+  schedule:
+    # Runs daily at 06:45 Asia/Shanghai (22:45 UTC) after Framework, DSH plugins, and Catalog pipelines settle
+    - cron: '45 22 * * *'
+  repository_dispatch:
+    types: [canary-component-published]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force publishing a new snapshot even when component digests are unchanged
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: opl-assemble-canary-snapshot
+  cancel-in-progress: false
+
+jobs:
+  assemble-canary:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+
+      - name: Assemble verified Canary snapshot from published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_SNAPSHOT: ${{ inputs.force && 'true' || 'false' }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          args=(
+            assemble-canary-snapshot
+            --channels-dir channels
+            --framework-repo "${GITHUB_REPOSITORY_OWNER}/one-person-lab"
+            --shell-repo "${GITHUB_REPOSITORY_OWNER}/opl-studio"
+            --carrier-repo "${GITHUB_REPOSITORY_OWNER}/one-person-lab-app"
+            --catalog-repo "${GITHUB_REPOSITORY_OWNER}/opl-catalog"
+            --carrier-manifest-asset "opl-app-component-manifest.json"
+            --output "$RUNNER_TEMP/canary-result.json"
+          )
+          if [ "$FORCE_SNAPSHOT" = 'true' ]; then args+=(--force); fi
+          python3 -B -m opl_release "${args[@]}"
+          status="$(jq -er .status "$RUNNER_TEMP/canary-result.json")"
+          if [ "$status" = 'unchanged' ]; then
+            echo "Canary manifest already matches latest published releases."
+            exit 0
+          fi
+          snap_id="$(jq -er .snapshot_id "$RUNNER_TEMP/canary-result.json")"
+          git config user.name "opl-release-bot"
+          git config user.email "opl-release-bot@users.noreply.github.com"
+          git add channels/snapshots channels/canary/manifest.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "chore(channels): publish verified canary snapshot ${snap_id}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "Published Canary snapshot ${snap_id}"

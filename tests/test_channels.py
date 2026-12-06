@@ -177,6 +177,56 @@ class ChannelManifestTests(unittest.TestCase):
             )
             self.assertEqual(read_json(channels_dir / 'stable' / 'manifest.json')['snapshot_id'], '2026-12-05T08-20-00Z-cli')
 
+    def test_optional_ux_cognitive_review_and_assemble_canary_snapshot(self) -> None:
+        from opl_release.assemble_snapshot import assemble_canary_snapshot
+
+        with tempfile.TemporaryDirectory() as td:
+            channels_dir = Path(td) / 'channels'
+            mock_sources = {
+                'framework': {
+                    'tag': 'framework-v0.3.38',
+                    'version': '0.3.38',
+                    'commit': 'a6ed45a7b4379cb10116d713b3d06ccdad308ebf',
+                    'sha256': '0c4de94131f44c78d51db536f047e22002e0bc0cfce2518c0eaaefc02fa00d3f',
+                },
+                'dsh_composition_id': 'opl-studio-client-0.1.34+opl-agy-native-0.1.8+1234567890',
+                'app_tag': 'v1.0.0',
+                'app_manifest': {
+                    'version': '1.0.0',
+                    'updater_version': '1.0.0',
+                    'shell_fingerprint': 'sha256:' + 'a' * 64,
+                },
+                'catalog_commit': '0b184a0b8bd6f329d2c70acd0864725b2f9fb398',
+                'official_profile_digest': 'sha256:' + 'b' * 64,
+            }
+            res = assemble_canary_snapshot(
+                channels_dir,
+                snapshot_id='2026-12-06T10-45-00Z-fw0.3.38',
+                published_at='2026-12-06T10:45:00Z',
+                source_fetcher=lambda: mock_sources,
+            )
+            self.assertEqual(res['status'], 'snapshot_published')
+
+            noop = assemble_canary_snapshot(channels_dir, source_fetcher=lambda: mock_sources)
+            self.assertEqual(noop['status'], 'unchanged')
+
+            opt_receipt = build_channel_qualification_receipt(
+                channels_dir,
+                snapshot_id='2026-12-06T10-45-00Z-fw0.3.38',
+                clean_vm_install_login='passed',
+                ui_all_pages_walkthrough='passed',
+                ux_cognitive_review='optional',
+            )
+            self.assertEqual(opt_receipt['status'], 'passed')
+            prom = promote_channel(
+                channels_dir,
+                target_channel='stable',
+                qualification_receipt=opt_receipt,
+                require_qualification=True,
+                published_at='2026-12-06T10:50:00Z',
+            )
+            self.assertEqual(prom['status'], 'channel_promoted')
+
 
 if __name__ == '__main__':
     unittest.main()

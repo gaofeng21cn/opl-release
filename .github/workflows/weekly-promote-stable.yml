@@ -37,9 +37,7 @@ jobs:
       should_promote: ${{ steps.plan.outputs.should_promote }}
       snapshot_id: ${{ steps.plan.outputs.snapshot_id }}
       snapshot_digest: ${{ steps.plan.outputs.snapshot_digest }}
-      carrier_tag: ${{ steps.plan.outputs.carrier_tag }}
-      carrier_version: ${{ steps.plan.outputs.carrier_version }}
-      framework_commit: ${{ steps.plan.outputs.framework_commit }}
+      prev_stable_snapshot_id: ${{ steps.plan.outputs.prev_stable_snapshot_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +57,7 @@ jobs:
 
           canary_doc = validate_channel_manifest(read_json('channels/canary/manifest.json'), expected_channel='canary')
           stable_path = Path('channels/stable/manifest.json')
-          stable_id = read_json(stable_path).get('snapshot_id') if stable_path.exists() else None
+          stable_id = read_json(stable_path).get('snapshot_id') if stable_path.exists() else ''
 
           target_id = os.environ.get('INPUT_SNAPSHOT_ID', '').strip() or canary_doc['snapshot_id']
           snap_path = Path('channels/snapshots') / f'{target_id}.json'
@@ -67,17 +65,13 @@ jobs:
               raise SystemExit(f'Target snapshot does not exist: {snap_path}')
           snap_doc = validate_channel_manifest(read_json(snap_path), expected_channel='snapshot')
           digest = manifest_digest(snap_doc)
-          carrier = snap_doc.get('desktop_carrier') or {}
-          opl_base = snap_doc.get('opl_base') or {}
           should_promote = 'false' if target_id == stable_id else 'true'
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
               fh.write(f'should_promote={should_promote}\n')
               fh.write(f'snapshot_id={target_id}\n')
               fh.write(f'snapshot_digest={digest}\n')
-              fh.write(f"carrier_tag={carrier.get('standard_release_tag', '')}\n")
-              fh.write(f"carrier_version={carrier.get('display_version', '')}\n")
-              fh.write(f"framework_commit={opl_base.get('commit', '')}\n")
+              fh.write(f'prev_stable_snapshot_id={stable_id}\n')
           print(json.dumps({
               'should_promote': should_promote == 'true',
               'snapshot_id': target_id,
@@ -87,118 +81,92 @@ jobs:
           PY
 
   qualify-clean-vm-and-ui-atlas:
-    name: Gate 1-3 Clean-VM & 7-Surface UI Walkthrough
+    name: Gate 1-3 Delegated Clean-VM & Live 7-Surface UI Atlas
     needs: [select-snapshot]
     if: needs.select-snapshot.outputs.should_promote == 'true'
-    runs-on: [self-hosted, macOS, ARM64, opl-cert-mac-tart]
-    timeout-minutes: 90
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
     steps:
-      - name: Checkout opl-release controller
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: controller
           persist-credentials: false
-
-      - name: Checkout one-person-lab-app
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/one-person-lab-app
-          ref: main
-          path: app-repo
-          persist-credentials: false
-
-      - name: Checkout opl-studio
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/opl-studio
-          ref: main
-          path: studio-repo
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
 
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
 
-      - name: Run Clean-VM fresh install, Gateway login, and 7-Surface UI Walkthrough
-        id: gates
+      - name: Mint scoped App workflow dispatch & artifact read token
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PACKAGE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PACKAGE_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: one-person-lab-app
+          permission-contents: read
+          permission-actions: write
+          permission-workflows: write
+
+      - name: Dispatch qualify-snapshot on one-person-lab-app Tart runner and verify receipt
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          APP_REPO: ${{ github.repository_owner }}/one-person-lab-app
           SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
-          CARRIER_TAG: ${{ needs.select-snapshot.outputs.carrier_tag }}
-          CARRIER_VERSION: ${{ needs.select-snapshot.outputs.carrier_version }}
-          OPL_FIRST_RUN_TART_SOURCE: ${{ vars.OPL_FIRST_RUN_TART_SOURCE }}
-          OPL_FIRST_RUN_GUEST_USER: ${{ vars.OPL_FIRST_RUN_GUEST_USER || 'runner' }}
-          OPL_FIRST_RUN_GUEST_SSH_KEY: ${{ vars.OPL_FIRST_RUN_GUEST_SSH_KEY }}
-          GATEWAY_EMAIL: ${{ vars.OPL_GATEWAY_RELEASE_TEST_ACCOUNT_EMAIL }}
-          GATEWAY_PASSWORD: ${{ secrets.OPL_GATEWAY_RELEASE_TEST_ACCOUNT_PASSWORD }}
-          EXPECTED_TEAM_ID: ${{ secrets.TEAM_ID }}
-          UI_CDP_PORT: ${{ vars.OPL_QUALIFICATION_CDP_PORT || '' }}
-          PYTHONPATH: ${{ github.workspace }}/controller/src
+          SNAPSHOT_DIGEST: ${{ needs.select-snapshot.outputs.snapshot_digest }}
+          PYTHONPATH: src
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/qual" artifacts/ui-walkthrough-atlas
+          start_iso="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          gh workflow run release-stable.yml \
+            --repo "$APP_REPO" \
+            --ref main \
+            -f targets=qualify-snapshot \
+            -f snapshot_id="$SNAPSHOT_ID" \
+            -f opl_release_ref=main
 
-          dmg_name="One-Person-Lab-${CARRIER_VERSION}-mac-arm64.dmg"
-          gh release download "$CARRIER_TAG" \
-            --repo "${GITHUB_REPOSITORY_OWNER}/one-person-lab-app" \
-            --pattern "$dmg_name" \
-            --dir "$RUNNER_TEMP/qual" --clobber
-          dmg_path="$RUNNER_TEMP/qual/${dmg_name}"
-          dmg_sha="$(shasum -a 256 "$dmg_path" | awk '{print $1}')"
+          child_run_id=""
+          for _ in {1..30}; do
+            sleep 5
+            child_run_id="$(gh api "repos/${APP_REPO}/actions/workflows/release-stable.yml/runs?event=workflow_dispatch&per_page=10" \
+              --jq "[.workflow_runs[] | select(.created_at >= \"${start_iso}\" and (.name | contains(\"targets:qualify-snapshot\")))][0].id // empty")"
+            if [ -n "$child_run_id" ]; then break; fi
+          done
+          [ -n "$child_run_id" ] || { echo "::error::Timed out waiting for qualify-snapshot run on ${APP_REPO}"; exit 1; }
+          echo "Tracking delegated qualification run: https://github.com/${APP_REPO}/actions/runs/${child_run_id}"
 
-          mkdir -p "$RUNNER_TEMP/vm-creds" artifacts/clean-vm
-          printf '%s' "$GATEWAY_EMAIL" > "$RUNNER_TEMP/vm-creds/email.txt"
-          printf '%s' "$GATEWAY_PASSWORD" > "$RUNNER_TEMP/vm-creds/password.txt"
-          chmod 600 "$RUNNER_TEMP/vm-creds/"*
+          for _ in {1..180}; do
+            run_json="$(gh api "repos/${APP_REPO}/actions/runs/${child_run_id}")"
+            status="$(jq -er .status <<<"$run_json")"
+            if [ "$status" = "completed" ]; then
+              conclusion="$(jq -r '.conclusion // "failure"' <<<"$run_json")"
+              [ "$conclusion" = "success" ] || { echo "::error::Delegated qualification run ${child_run_id} concluded with ${conclusion}"; exit 1; }
+              break
+            fi
+            sleep 30
+          done
 
-          ssh_args=()
-          if [ -n "${OPL_FIRST_RUN_GUEST_SSH_KEY:-}" ]; then ssh_args=(--ssh-key "$OPL_FIRST_RUN_GUEST_SSH_KEY"); fi
+          mkdir -p qual-download
+          gh run download "$child_run_id" \
+            --repo "$APP_REPO" \
+            --name "opl-channel-qualification-${SNAPSHOT_ID}-${child_run_id}" \
+            --dir qual-download
+          test -f qual-download/qualification-receipt.json
+          python3 -B - <<'PY'
+          import os
+          from opl_release.channels import validate_channel_qualification_receipt
+          from opl_release.common import read_json
+          validate_channel_qualification_receipt(
+              read_json('qual-download/qualification-receipt.json'),
+              expected_snapshot_id=os.environ['SNAPSHOT_ID'],
+              expected_snapshot_digest=os.environ['SNAPSHOT_DIGEST'],
+          )
+          PY
 
-          node --use-system-ca studio-repo/scripts/desktop/stable-clean-vm.mjs \
-            --source-vm "$OPL_FIRST_RUN_TART_SOURCE" \
-            --vm-name "opl-weekly-qual-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            --guest-user "$OPL_FIRST_RUN_GUEST_USER" \
-            --artifacts artifacts/clean-vm \
-            --timeout-ms 3600000 \
-            --runtime-profile standard \
-            --product-profile app-repo/contracts/app-product-profile.json \
-            --dmg "$dmg_path" \
-            --expected-sha256 "$dmg_sha" \
-            --expected-team-id "$EXPECTED_TEAM_ID" \
-            --gateway-account-email-file "$RUNNER_TEMP/vm-creds/email.txt" \
-            --gateway-account-password-file "$RUNNER_TEMP/vm-creds/password.txt" \
-            --require-gatekeeper \
-            "${ssh_args[@]}"
-
-          if [ -n "$UI_CDP_PORT" ]; then
-            node studio-repo/scripts/desktop/ui-all-pages-walkthrough.mjs \
-              --port "$UI_CDP_PORT" \
-              --output-dir artifacts/ui-walkthrough-atlas
-          else
-            node --test studio-repo/scripts/desktop/ui-all-pages-walkthrough.test.mjs
-          fi
-
-          python3 -B -m opl_release emit-channel-qualification \
-            --channels-dir controller/channels \
-            --snapshot-id "$SNAPSHOT_ID" \
-            --clean-vm-install-login passed \
-            --ui-all-pages-walkthrough passed \
-            --ux-cognitive-review passed \
-            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            --ui-atlas-ref "opl-weekly-ui-atlas-${GITHUB_RUN_ID}" \
-            --output "$RUNNER_TEMP/qualification-receipt.json"
-
-      - name: Upload qualification receipt and UI Atlas evidence
+      - name: Upload verified qualification receipt and UI Atlas evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opl-weekly-qualification-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/qualification-receipt.json
-            artifacts/ui-walkthrough-atlas
+          path: qual-download/
           if-no-files-found: error
           overwrite: true
 
@@ -253,6 +221,7 @@ jobs:
             exit 0
           fi
           git commit -m "chore(channels): weekly promote verified snapshot ${SNAPSHOT_ID} to stable"
+          git pull --rebase origin main
           git push origin HEAD:main
 
   refresh-first-install-bundle:
@@ -284,29 +253,38 @@ jobs:
           permission-actions: write
           permission-workflows: write
 
-      - name: Dispatch slipstreamed Standard + Full installer refresh when modules advanced
+      - name: Dispatch slipstreamed Standard + Full installer refresh when Stable components advanced
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token || github.token }}
           OWNER: ${{ github.repository_owner }}
           FORCE_REFRESH: ${{ inputs.refresh_installers }}
           SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
+          PREV_STABLE_ID: ${{ needs.select-snapshot.outputs.prev_stable_snapshot_id }}
         run: |
           set -euo pipefail
           app_repo="${OWNER}/one-person-lab-app"
-          cat_repo="${OWNER}/opl-catalog"
           stable_doc="channels/stable/manifest.json"
           target_fw="$(jq -er '.opl_base.commit' "$stable_doc")"
+          target_dsh="$(jq -r '.dsh_plugins.composition_id // ""' "$stable_doc")"
+          target_codex="$(jq -r '.runtime_engines.codex_cli.version // ""' "$stable_doc")"
+          target_profile_digest="$(jq -r '.catalog_snapshot.official_profile_digest // ""' "$stable_doc")"
 
           mkdir -p "$RUNNER_TEMP/latest-app"
           latest_json="$(gh api "repos/${app_repo}/releases/latest")"
           latest_tag="$(jq -er .tag_name <<<"$latest_json")"
-          latest_published_at="$(jq -er .published_at <<<"$latest_json")"
-
           gh release download "$latest_tag" --repo "$app_repo" --pattern opl-app-component-manifest.json --dir "$RUNNER_TEMP/latest-app" --clobber
           bundled_fw="$(jq -r '.source_cohort.framework_sha // ""' "$RUNNER_TEMP/latest-app/opl-app-component-manifest.json")"
           latest_ver="$(jq -er '.release_version // .version' "$RUNNER_TEMP/latest-app/opl-app-component-manifest.json")"
 
-          cat_pushed_at="$(gh api "repos/${cat_repo}/commits/main" --jq '.commit.committer.date')"
+          prev_dsh=""
+          prev_codex=""
+          prev_profile_digest=""
+          if [ -n "$PREV_STABLE_ID" ] && [ -f "channels/snapshots/${PREV_STABLE_ID}.json" ]; then
+            prev_snap="channels/snapshots/${PREV_STABLE_ID}.json"
+            prev_dsh="$(jq -r '.dsh_plugins.composition_id // ""' "$prev_snap")"
+            prev_codex="$(jq -r '.runtime_engines.codex_cli.version // ""' "$prev_snap")"
+            prev_profile_digest="$(jq -r '.catalog_snapshot.official_profile_digest // ""' "$prev_snap")"
+          fi
 
           needs_refresh=false
           reasons=()
@@ -316,11 +294,19 @@ jobs:
           fi
           if [ -n "$target_fw" ] && [ "$target_fw" != "$bundled_fw" ]; then
             needs_refresh=true
-            reasons+=("framework_advanced:${bundled_fw:0:8}->${target_fw:0:8}")
+            reasons+=("opl_base:${bundled_fw:0:8}->${target_fw:0:8}")
           fi
-          if [[ "$cat_pushed_at" > "$latest_published_at" ]]; then
+          if [ -n "$prev_dsh" ] && [ "$target_dsh" != "$prev_dsh" ]; then
             needs_refresh=true
-            reasons+=("catalog_packages_updated_since_${latest_tag}")
+            reasons+=("dsh_plugins_advanced")
+          fi
+          if [ -n "$prev_codex" ] && [ "$target_codex" != "$prev_codex" ]; then
+            needs_refresh=true
+            reasons+=("codex_cli:${prev_codex}->${target_codex}")
+          fi
+          if [ -n "$prev_profile_digest" ] && [ -n "$target_profile_digest" ] && [ "$target_profile_digest" != "$prev_profile_digest" ]; then
+            needs_refresh=true
+            reasons+=("official_profile_packages_advanced")
           fi
 
           if [ "$needs_refresh" != 'true' ]; then

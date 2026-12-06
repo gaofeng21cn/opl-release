@@ -1,0 +1,264 @@
+"""Assemble immutable Canary channel snapshots from verified published component releases."""
+from __future__ import annotations
+
+import base64
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+from typing import Any, Callable
+
+from .channels import promote_channel, publish_channel_snapshot, validate_channel_manifest
+from .common import ReleaseError, read_json
+
+
+def _gh_json(endpoint: str) -> Any:
+    res = subprocess.run(
+        ['gh', 'api', endpoint],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise ReleaseError(f'GitHub API {endpoint} failed: {res.stderr.strip()}')
+    return json.loads(res.stdout)
+
+
+def _gh_release_asset_json(repo: str, tag: str, asset_name: str) -> Any:
+    with tempfile.TemporaryDirectory(prefix='opl-asm-') as td:
+        res = subprocess.run(
+            ['gh', 'release', 'download', tag, '--repo', repo, '--pattern', asset_name, '--dir', td, '--clobber'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise ReleaseError(f'Failed to download {asset_name} from {repo}@{tag}: {res.stderr.strip()}')
+        return read_json(Path(td) / asset_name)
+
+
+def _resolve_tag_commit(repo: str, tag: str) -> str:
+    ref = _gh_json(f'repos/{repo}/git/ref/tags/{tag}')
+    obj = ref.get('object') or {}
+    while obj.get('type') == 'tag':
+        tag_obj = _gh_json(f"repos/{repo}/git/tags/{obj['sha']}")
+        obj = tag_obj.get('object') or {}
+    sha = str(obj.get('sha') or '')
+    if len(sha) != 40:
+        raise ReleaseError(f'Unable to resolve 40-char commit for {repo}@{tag}: {sha!r}')
+    return sha
+
+
+def default_live_sources(
+    *,
+    framework_repo: str,
+    shell_repo: str,
+    carrier_repo: str,
+    catalog_repo: str,
+    carrier_manifest_asset: str,
+) -> dict[str, Any]:
+    fw_releases = _gh_json(f'repos/{framework_repo}/releases?per_page=15')
+    selected_fw = None
+    for rel in fw_releases:
+        if rel.get('draft') or rel.get('prerelease'):
+            continue
+        tag = str(rel.get('tag_name') or '')
+        if not tag.startswith('framework-v'):
+            continue
+        ver = tag.removeprefix('framework-v')
+        tar_name = f'one-person-lab-framework-{ver}.tar.gz'
+        sha_name = f'{tar_name}.sha256'
+        assets = {a.get('name'): a for a in (rel.get('assets') or [])}
+        if tar_name in assets and sha_name in assets:
+            digest = str(assets[tar_name].get('digest') or '').removeprefix('sha256:')
+            if len(digest) != 64:
+                with tempfile.TemporaryDirectory(prefix='opl-fw-sha-') as td:
+                    subprocess.run(
+                        ['gh', 'release', 'download', tag, '--repo', framework_repo, '--pattern', sha_name, '--dir', td, '--clobber'],
+                        check=True,
+                        capture_output=True,
+                    )
+                    digest = (Path(td) / sha_name).read_text(encoding='utf-8').strip().split()[0]
+            if len(digest) == 64:
+                selected_fw = {
+                    'tag': tag,
+                    'version': ver,
+                    'sha256': digest,
+                    'commit': _resolve_tag_commit(framework_repo, tag),
+                }
+                break
+    if not selected_fw:
+        raise ReleaseError(f'No verified published framework-v* release found in {framework_repo}')
+
+    dsh_index = _gh_release_asset_json(shell_repo, 'dsh-plugins-latest', 'dsh-plugin-index.json')
+    raw_plugins = dsh_index.get('plugins')
+    plugin_entries: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(raw_plugins, dict):
+        for pkg_name, val in sorted(raw_plugins.items()):
+            if isinstance(val, list) and val and isinstance(val[0], dict):
+                plugin_entries.append((str(pkg_name), val[0]))
+            elif isinstance(val, dict):
+                plugin_entries.append((str(pkg_name), val))
+    elif isinstance(raw_plugins, list):
+        for item in raw_plugins:
+            if isinstance(item, dict):
+                pkg_name = str(item.get('name') or item.get('packageName') or item.get('id') or '')
+                plugin_entries.append((pkg_name, item))
+        plugin_entries.sort(key=lambda pair: pair[0])
+
+    parts = []
+    for pkg_name, entry in plugin_entries:
+        short_id = pkg_name.split('/', 1)[-1] if pkg_name.startswith('@') else pkg_name
+        pver = str(entry.get('version') or '')
+        if short_id and pver:
+            parts.append(f'{short_id}-{pver}')
+    composition_id = '+'.join(parts) if parts else 'dsh-plugins-empty'
+
+    latest_carrier = _gh_json(f'repos/{carrier_repo}/releases/latest')
+    carrier_tag = str(latest_carrier['tag_name'])
+    carrier_cm = _gh_release_asset_json(carrier_repo, carrier_tag, carrier_manifest_asset)
+
+    cat_head = _gh_json(f'repos/{catalog_repo}/commits/main')
+    cat_sha = str(cat_head['sha'])
+    cat_tree = _gh_json(f'repos/{catalog_repo}/contents/catalog-index.json?ref={cat_sha}')
+    if cat_tree.get('content'):
+        cat_bytes = base64.b64decode(cat_tree['content'])
+    else:
+        raw = subprocess.run(['curl', '-fsSL', cat_tree['download_url']], capture_output=True, check=True)
+        cat_bytes = raw.stdout
+    cat_doc = json.loads(cat_bytes.decode('utf-8'))
+    pkg_tuples = sorted(
+        (
+            str(pkg.get('package_id') or ''),
+            str((pkg.get('v2_release') or {}).get('version') or pkg.get('version') or ''),
+            str(
+                (pkg.get('v2_release') or {}).get('payload_sha256')
+                or (pkg.get('codex_surface') or {}).get('carrier_source_commit')
+                or ''
+            ),
+        )
+        for pkg in (cat_doc.get('packages') or [])
+        if pkg.get('visibility', 'public') == 'public'
+    )
+    profile_digest = 'sha256:' + hashlib.sha256(json.dumps(pkg_tuples, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+    return {
+        'framework': selected_fw,
+        'dsh_composition_id': composition_id,
+        'app_tag': carrier_tag,
+        'app_manifest': carrier_cm,
+        'catalog_commit': cat_sha,
+        'official_profile_digest': profile_digest,
+    }
+
+
+def assemble_canary_snapshot(
+    channels_dir: Path | str,
+    *,
+    framework_repo: str = '',
+    shell_repo: str = '',
+    carrier_repo: str = '',
+    catalog_repo: str = '',
+    carrier_manifest_asset: str = '',
+    snapshot_id: str | None = None,
+    published_at: str | None = None,
+    force: bool = False,
+    promote_initial_stable: bool = False,
+    source_fetcher: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    root = Path(channels_dir)
+    canary_path = root / 'canary' / 'manifest.json'
+    base_template = read_json(canary_path) if canary_path.exists() else {}
+    if source_fetcher is not None:
+        live = source_fetcher()
+    else:
+        if not all((framework_repo, shell_repo, carrier_repo, catalog_repo, carrier_manifest_asset)):
+            raise ReleaseError(
+                'assemble-canary-snapshot requires --framework-repo, --shell-repo, --carrier-repo, --catalog-repo, and --carrier-manifest-asset'
+            )
+        live = default_live_sources(
+            framework_repo=framework_repo,
+            shell_repo=shell_repo,
+            carrier_repo=carrier_repo,
+            catalog_repo=catalog_repo,
+            carrier_manifest_asset=carrier_manifest_asset,
+        )
+    fw = live['framework']
+    app_cm = live['app_manifest']
+    app_tag = live['app_tag']
+    app_ver = str(app_cm.get('release_version') or app_cm.get('version') or app_tag.lstrip('v'))
+    updater_ver = str(app_cm.get('updater_version') or app_ver)
+    shell_fp = str(
+        app_cm.get('shell_fingerprint')
+        or (base_template.get('desktop_carrier') or {}).get('shell_fingerprint')
+        or ''
+    )
+
+    now_dt = datetime.now(timezone.utc)
+    pub_iso = published_at or now_dt.strftime('%Y-%m-%dT%H:%M:%SZ')
+    snap_id = snapshot_id or f"{now_dt.strftime('%Y-%m-%dT%H-%M-%SZ')}-fw{fw['version']}-{live['catalog_commit'][:7]}"
+
+    candidate = {
+        'schema': 'opl_channel_manifest.v1',
+        'channel': 'snapshot',
+        'snapshot_id': snap_id,
+        'published_at': pub_iso,
+        'min_shell_abi': int(base_template.get('min_shell_abi') or 1),
+        'desktop_carrier': {
+            'display_version': app_ver,
+            'updater_version': updater_ver,
+            'shell_fingerprint': shell_fp,
+            'standard_release_tag': app_tag,
+            'full_baseline_tag': app_tag,
+            'mirror_base_path': f'/app-releases/{app_tag}',
+        },
+        'opl_base': {
+            'version': fw['version'],
+            'commit': fw['commit'],
+            'archive_path': f"/framework-releases/{fw['tag']}/one-person-lab-framework-{fw['version']}.tar.gz",
+            'sha256': fw['sha256'],
+            'min_shell_abi': int((base_template.get('opl_base') or {}).get('min_shell_abi') or 1),
+        },
+        'dsh_plugins': {
+            'composition_id': live['dsh_composition_id'],
+            'manifest_path': '/dsh-plugins/dsh-plugin-index.json',
+            'reload_mode': str((base_template.get('dsh_plugins') or {}).get('reload_mode') or 'renderer_reload'),
+        },
+        'runtime_engines': base_template.get('runtime_engines')
+        or {
+            'codex_cli': {'version': '0.174.0'},
+            'agy_cli': {'version': '1.5.24', 'fallback_harness': 'embedded_gemini_l2'},
+        },
+        'catalog_snapshot': {
+            'index_path': '/catalog/catalog-index.json',
+            'catalog_commit': live['catalog_commit'],
+            'official_profile_digest': live['official_profile_digest'],
+        },
+    }
+    validate_channel_manifest(candidate, expected_channel='snapshot')
+
+    if canary_path.exists() and not force:
+        cur = validate_channel_manifest(read_json(canary_path), expected_channel='canary')
+        same = (
+            (cur.get('opl_base') or {}).get('version') == candidate['opl_base']['version']
+            and (cur.get('opl_base') or {}).get('commit') == candidate['opl_base']['commit']
+            and (cur.get('dsh_plugins') or {}).get('composition_id') == candidate['dsh_plugins']['composition_id']
+            and (cur.get('desktop_carrier') or {}).get('standard_release_tag') == candidate['desktop_carrier']['standard_release_tag']
+            and (cur.get('catalog_snapshot') or {}).get('official_profile_digest')
+            == candidate['catalog_snapshot']['official_profile_digest']
+        )
+        if same:
+            return {
+                'status': 'unchanged',
+                'snapshot_id': cur['snapshot_id'],
+                'opl_base_version': fw['version'],
+                'dsh_composition_id': live['dsh_composition_id'],
+            }
+
+    pub = publish_channel_snapshot(root, candidate, update_canary=True)
+    if promote_initial_stable:
+        promote_channel(root, snapshot_id=snap_id, target_channel='stable', published_at=pub_iso)
+        pub['initial_stable_synced'] = True
+    return pub

@@ -28,6 +28,7 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
         self.assertEqual(
             [wf.name for wf in workflows],
             [
+                'assemble-canary-snapshot.yml',
                 'ci.yml',
                 'control-daily-releases.yml',
                 'reusable-emit-receipt.yml',

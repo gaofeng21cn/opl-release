@@ -101,10 +101,18 @@ def build_channel_qualification_receipt(
         'ui_all_pages_walkthrough': ui_all_pages_walkthrough,
         'ux_cognitive_review': ux_cognitive_review,
     }
-    for gate_name, gate_val in gates.items():
-        if gate_val not in ('passed', 'failed'):
-            raise ReleaseError(f'Gate {gate_name} must be passed or failed, got {gate_val!r}')
-    overall = 'passed' if all(v == 'passed' for v in gates.values()) else 'failed'
+    for gate_name in ('clean_vm_install_login', 'ui_all_pages_walkthrough'):
+        if gates[gate_name] not in ('passed', 'failed'):
+            raise ReleaseError(f'Gate {gate_name} must be passed or failed, got {gates[gate_name]!r}')
+    if ux_cognitive_review not in ('passed', 'optional', 'failed'):
+        raise ReleaseError(f'Gate ux_cognitive_review must be passed, optional, or failed, got {ux_cognitive_review!r}')
+    overall = (
+        'passed'
+        if clean_vm_install_login == 'passed'
+        and ui_all_pages_walkthrough == 'passed'
+        and ux_cognitive_review in ('passed', 'optional')
+        else 'failed'
+    )
     receipt: dict[str, Any] = {
         'schema': QUALIFICATION_RECEIPT_SCHEMA,
         'snapshot_id': snapshot_id,
@@ -142,7 +150,11 @@ def validate_channel_qualification_receipt(
     gates = receipt.get('gates')
     if not isinstance(gates, dict):
         raise ReleaseError('Qualification receipt missing gates object')
-    failed_gates = [g for g in REQUIRED_QUALIFICATION_GATES if gates.get(g) != 'passed']
+    failed_gates = [
+        g
+        for g in REQUIRED_QUALIFICATION_GATES
+        if (gates.get(g) not in ('passed', 'optional') if g == 'ux_cognitive_review' else gates.get(g) != 'passed')
+    ]
     if receipt.get('status') != 'passed' or failed_gates:
         raise ReleaseError(
             f'Snapshot {expected_snapshot_id} failed Stable qualification gates: {failed_gates or [receipt.get("status")]}'

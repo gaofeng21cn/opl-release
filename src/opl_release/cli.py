@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 
+from .assemble_snapshot import assemble_canary_snapshot
 from .channels import (
     build_channel_qualification_receipt,
     promote_channel,
@@ -91,6 +92,19 @@ def build_parser() -> argparse.ArgumentParser:
     vdisp.add_argument('--target-tag')
     vdisp.add_argument('--expected-actor-id')
 
+    asm_snap = sub.add_parser('assemble-canary-snapshot', help='Assemble an immutable Canary snapshot from verified published releases')
+    asm_snap.add_argument('--channels-dir', type=Path, default=Path('channels'))
+    asm_snap.add_argument('--framework-repo', default='')
+    asm_snap.add_argument('--shell-repo', default='')
+    asm_snap.add_argument('--carrier-repo', default='')
+    asm_snap.add_argument('--catalog-repo', default='')
+    asm_snap.add_argument('--carrier-manifest-asset', default='')
+    asm_snap.add_argument('--snapshot-id')
+    asm_snap.add_argument('--published-at')
+    asm_snap.add_argument('--force', action='store_true')
+    asm_snap.add_argument('--promote-initial-stable', action='store_true')
+    asm_snap.add_argument('--output', type=Path)
+
     pub_snap = sub.add_parser('publish-channel-snapshot', help='Publish an immutable channel snapshot and optionally update canary')
     pub_snap.add_argument('--channels-dir', type=Path, default=Path('channels'))
     pub_snap.add_argument('--input', type=Path, required=True)
@@ -102,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     emit_qual.add_argument('--snapshot-id', required=True)
     emit_qual.add_argument('--clean-vm-install-login', required=True, choices=['passed', 'failed'])
     emit_qual.add_argument('--ui-all-pages-walkthrough', required=True, choices=['passed', 'failed'])
-    emit_qual.add_argument('--ux-cognitive-review', required=True, choices=['passed', 'failed'])
+    emit_qual.add_argument('--ux-cognitive-review', default='optional', choices=['passed', 'optional', 'failed'])
     emit_qual.add_argument('--run-url')
     emit_qual.add_argument('--ui-atlas-ref')
     emit_qual.add_argument('--qualified-at')
@@ -227,6 +241,24 @@ def main(argv: list[str] | None = None) -> int:
                 target_tag=args.target_tag,
                 expected_actor_id=args.expected_actor_id,
             )
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == 'assemble-canary-snapshot':
+            result = assemble_canary_snapshot(
+                args.channels_dir,
+                framework_repo=args.framework_repo,
+                shell_repo=args.shell_repo,
+                carrier_repo=args.carrier_repo,
+                catalog_repo=args.catalog_repo,
+                carrier_manifest_asset=args.carrier_manifest_asset,
+                snapshot_id=args.snapshot_id,
+                published_at=args.published_at,
+                force=args.force,
+                promote_initial_stable=args.promote_initial_stable,
+            )
+            if args.output:
+                write_json(args.output, result)
             print(json.dumps(result, indent=2))
             return 0
 
