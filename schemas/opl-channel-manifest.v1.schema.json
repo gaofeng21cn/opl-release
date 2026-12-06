@@ -89,8 +89,10 @@
       "required": ["index_path"],
       "properties": {
         "commit": { "type": "string" },
+        "catalog_commit": { "type": "string" },
         "index_path": { "type": "string" },
-        "sha256": { "type": "string" }
+        "sha256": { "type": "string" },
+        "official_profile_digest": { "type": "string" }
       }
     }
   }

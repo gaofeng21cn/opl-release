@@ -51,6 +51,32 @@ def _resolve_tag_commit(repo: str, tag: str) -> str:
     return sha
 
 
+def compute_official_profile_digest(cat_doc: dict[str, Any]) -> str:
+    pkg_tuples: list[tuple[str, str, str]] = []
+    for pkg in (cat_doc.get('packages') or []):
+        if not isinstance(pkg, dict):
+            continue
+        manifest = pkg.get('manifest') if isinstance(pkg.get('manifest'), dict) else {}
+        visibility = str(pkg.get('visibility') or manifest.get('visibility') or 'public')
+        admission = str(manifest.get('publication_channel_admission') or pkg.get('publication_channel_admission') or '')
+        if visibility != 'public' or admission == 'retired':
+            continue
+        v2_rel = manifest.get('v2_release') if isinstance(manifest.get('v2_release'), dict) else (pkg.get('v2_release') or {})
+        codex_surface = manifest.get('codex_surface') if isinstance(manifest.get('codex_surface'), dict) else (pkg.get('codex_surface') or {})
+        pkg_tuples.append((
+            str(pkg.get('package_id') or manifest.get('package_id') or ''),
+            str(v2_rel.get('version') or pkg.get('version') or manifest.get('version') or ''),
+            str(
+                pkg.get('payload_sha256')
+                or v2_rel.get('payload_sha256')
+                or codex_surface.get('carrier_source_commit')
+                or ''
+            ),
+        ))
+    pkg_tuples.sort()
+    return 'sha256:' + hashlib.sha256(json.dumps(pkg_tuples, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
 def default_live_sources(
     *,
     framework_repo: str,
@@ -97,8 +123,13 @@ def default_live_sources(
     plugin_entries: list[tuple[str, dict[str, Any]]] = []
     if isinstance(raw_plugins, dict):
         for pkg_name, val in sorted(raw_plugins.items()):
-            if isinstance(val, list) and val and isinstance(val[0], dict):
-                plugin_entries.append((str(pkg_name), val[0]))
+            if isinstance(val, list) and val:
+                stable_entry = next(
+                    (e for e in val if isinstance(e, dict) and '-' not in str(e.get('version') or '')),
+                    val[0] if isinstance(val[0], dict) else None,
+                )
+                if stable_entry is not None:
+                    plugin_entries.append((str(pkg_name), stable_entry))
             elif isinstance(val, dict):
                 plugin_entries.append((str(pkg_name), val))
     elif isinstance(raw_plugins, list):
@@ -129,20 +160,7 @@ def default_live_sources(
         raw = subprocess.run(['curl', '-fsSL', cat_tree['download_url']], capture_output=True, check=True)
         cat_bytes = raw.stdout
     cat_doc = json.loads(cat_bytes.decode('utf-8'))
-    pkg_tuples = sorted(
-        (
-            str(pkg.get('package_id') or ''),
-            str((pkg.get('v2_release') or {}).get('version') or pkg.get('version') or ''),
-            str(
-                (pkg.get('v2_release') or {}).get('payload_sha256')
-                or (pkg.get('codex_surface') or {}).get('carrier_source_commit')
-                or ''
-            ),
-        )
-        for pkg in (cat_doc.get('packages') or [])
-        if pkg.get('visibility', 'public') == 'public'
-    )
-    profile_digest = 'sha256:' + hashlib.sha256(json.dumps(pkg_tuples, separators=(',', ':')).encode('utf-8')).hexdigest()
+    profile_digest = compute_official_profile_digest(cat_doc)
 
     return {
         'framework': selected_fw,
@@ -246,6 +264,8 @@ def assemble_canary_snapshot(
             and (cur.get('opl_base') or {}).get('commit') == candidate['opl_base']['commit']
             and (cur.get('dsh_plugins') or {}).get('composition_id') == candidate['dsh_plugins']['composition_id']
             and (cur.get('desktop_carrier') or {}).get('standard_release_tag') == candidate['desktop_carrier']['standard_release_tag']
+            and (cur.get('desktop_carrier') or {}).get('shell_fingerprint') == candidate['desktop_carrier']['shell_fingerprint']
+            and (cur.get('runtime_engines') or {}) == candidate['runtime_engines']
             and (cur.get('catalog_snapshot') or {}).get('official_profile_digest')
             == candidate['catalog_snapshot']['official_profile_digest']
         )
