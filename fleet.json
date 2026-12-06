@@ -24,7 +24,8 @@
     },
     {
       "subject_id": "opl-cloud",
-      "repository": "gaofeng21cn/one-person-lab-cloud"
+      "repository": "gaofeng21cn/one-person-lab-cloud",
+      "observe_only": true
     },
     {
       "subject_id": "opl-netfleet",
