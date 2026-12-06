@@ -15,10 +15,6 @@
       "enable_owner_dispatch": true
     },
     {
-      "subject_id": "opl-gateway-companion",
-      "repository": "gaofeng21cn/opl-gateway-companion"
-    },
-    {
       "subject_id": "opl-fleet-cockpit",
       "repository": "gaofeng21cn/opl-fleet-cockpit"
     },
@@ -35,21 +31,6 @@
       "subject_id": "opl-app",
       "repository": "gaofeng21cn/one-person-lab-app",
       "enable_owner_dispatch": false
-    },
-    {
-      "subject_id": "opl-fleet-agent",
-      "repository": "gaofeng21cn/opl-fleet-agent",
-      "observe_only": true
-    },
-    {
-      "subject_id": "opl-fleet-host",
-      "repository": "gaofeng21cn/opl-fleet-host",
-      "observe_only": true
-    },
-    {
-      "subject_id": "opl-fleet-link",
-      "repository": "gaofeng21cn/opl-fleet-link",
-      "observe_only": true
     },
     {
       "subject_id": "photo-steward",
