@@ -1,16 +1,16 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-05T08-50-00Z-v26.12.5",
-  "published_at": "2026-12-05T08:50:00Z",
+  "snapshot_id": "2026-12-06T03-30-00Z-v1.0.0",
+  "published_at": "2026-12-06T03:30:00Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
-    "display_version": "26.12.5",
-    "updater_version": "26.12.591",
-    "shell_fingerprint": "sha256:fc98361868e6bb7ba340048f3a0dc972c28aba4fbd914169affe52903ab53d2e",
-    "standard_release_tag": "v26.12.5",
-    "full_baseline_tag": "v26.12.5",
-    "mirror_base_path": "/app-releases/v26.12.5"
+    "display_version": "1.0.0",
+    "updater_version": "1.0.0",
+    "shell_fingerprint": "sha256:c794eeb99d13861c83de321b0ade13f917ca9b9655f9315252ca71216eb2cae7",
+    "standard_release_tag": "v1.0.0",
+    "full_baseline_tag": "v1.0.0",
+    "mirror_base_path": "/app-releases/v1.0.0"
   },
   "opl_base": {
     "version": "0.3.37",

@@ -41,6 +41,21 @@
       "observe_only": true
     },
     {
+      "subject_id": "opl-fleet-host",
+      "repository": "gaofeng21cn/opl-fleet-host",
+      "observe_only": true
+    },
+    {
+      "subject_id": "opl-fleet-link",
+      "repository": "gaofeng21cn/opl-fleet-link",
+      "observe_only": true
+    },
+    {
+      "subject_id": "photo-steward",
+      "repository": "gaofeng21cn/photo-steward",
+      "observe_only": true
+    },
+    {
       "subject_id": "u60-pro-companion",
       "repository": "gaofeng21cn/u60-pro-companion"
     }

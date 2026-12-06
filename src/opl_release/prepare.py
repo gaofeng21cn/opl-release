@@ -57,6 +57,9 @@ def plan_candidate(root: Path, cfg: dict, published: dict | None) -> dict:
         current = f'{a}.{b}.{c + 1}'
 
 
+IGNORED_ADVISORY_CHECK_NAMES = frozenset({'Dependabot'})
+
+
 def wait_for_source_checks(repo: str, commit: str, *, source_workflows: list[str] | None = None, ignored_check_suite_id: int | None = None, timeout: int = 1800) -> None:
     deadline = time.monotonic() + timeout
     first = True
@@ -77,9 +80,14 @@ def wait_for_source_checks(repo: str, commit: str, *, source_workflows: list[str
             res = gh(f'repos/{repo}/commits/{commit}/check-runs?per_page=100')
             checks = [
                 c for c in res['check_runs']
-                if ignored_check_suite_id is None or c.get('check_suite', {}).get('id') != ignored_check_suite_id
+                if (ignored_check_suite_id is None or c.get('check_suite', {}).get('id') != ignored_check_suite_id)
+                and c.get('name') not in IGNORED_ADVISORY_CHECK_NAMES
+                and (c.get('app') or {}).get('slug') != 'dependabot'
             ]
-        statuses = gh(f'repos/{repo}/commits/{commit}/status')['statuses']
+        statuses = [
+            s for s in gh(f'repos/{repo}/commits/{commit}/status')['statuses']
+            if s.get('context') not in IGNORED_ADVISORY_CHECK_NAMES
+        ]
         rejected = [s['context'] for s in statuses if s['state'] in ('error', 'failure')]
         if rejected:
             raise ReleaseError('Source statuses failed: ' + ', '.join(rejected))

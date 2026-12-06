@@ -226,6 +226,17 @@ def run(argv: list[str] | tuple[str, ...], *, cwd: Path | str | None = None, che
     return result
 
 
+def _is_transient_gh_error(detail: str) -> bool:
+    return bool(
+        re.search(
+            r'HTTP 50[0234]\b|Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|'
+            r'connection reset by peer|TLS handshake timeout|EOF\b|i/o timeout',
+            detail,
+            re.IGNORECASE,
+        )
+    )
+
+
 def gh(
     endpoint: str,
     *,
@@ -234,8 +245,11 @@ def gh(
     timeout: int = 20,
     api_version: str | None = None,
     retry_auth: bool = True,
+    max_attempts: int = 4,
+    sleep_fn=time.sleep,
 ):
-    for attempt in range(2):
+    refreshed_auth = False
+    for attempt in range(max_attempts):
         ensure_fresh_token()
         argv = ['gh', 'api', '--method', method, endpoint]
         if api_version:
@@ -250,9 +264,18 @@ def gh(
                 timeout=timeout,
             )
             if result.returncode:
-                detail = result.stderr[-1000:]
-                if retry_auth and attempt == 0 and ('HTTP 401' in detail or 'Bad credentials' in detail) and is_token_refresh_configured():
+                detail = (result.stderr or result.stdout)[-1000:]
+                if (
+                    retry_auth
+                    and not refreshed_auth
+                    and ('HTTP 401' in detail or 'Bad credentials' in detail)
+                    and is_token_refresh_configured()
+                ):
+                    refreshed_auth = True
                     ensure_fresh_token(force=True)
+                    continue
+                if attempt + 1 < max_attempts and _is_transient_gh_error(detail):
+                    sleep_fn(min(8, 2 ** attempt))
                     continue
                 raise ReleaseError(f'GitHub {method} {endpoint}: {detail}')
         else:
@@ -260,8 +283,17 @@ def gh(
                 result = run(argv, timeout=timeout)
             except ReleaseError as exc:
                 detail = str(exc)
-                if retry_auth and attempt == 0 and ('HTTP 401' in detail or 'Bad credentials' in detail) and is_token_refresh_configured():
+                if (
+                    retry_auth
+                    and not refreshed_auth
+                    and ('HTTP 401' in detail or 'Bad credentials' in detail)
+                    and is_token_refresh_configured()
+                ):
+                    refreshed_auth = True
                     ensure_fresh_token(force=True)
+                    continue
+                if attempt + 1 < max_attempts and _is_transient_gh_error(detail):
+                    sleep_fn(min(8, 2 ** attempt))
                     continue
                 raise
         return json.loads(result.stdout) if result.stdout.strip() else None

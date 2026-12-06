@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from opl_release.common import ReleaseError
-from opl_release.prepare import plan_candidate
+from opl_release.common import ReleaseError, gh
+from opl_release.prepare import plan_candidate, wait_for_source_checks
 from opl_release.probes import probe_channel
 from opl_release.versioning import update_version_files
 
@@ -116,6 +116,34 @@ class PrepareAndVersioningTests(unittest.TestCase):
             self.assertIn('<Version>0.1.1</Version>', (root / 'app.csproj').read_text())
             plist = plistlib.loads((root / 'Info.plist').read_bytes())
             self.assertEqual((plist['CFBundleShortVersionString'], plist['CFBundleVersion']), ('0.1.1', '11'))
+
+    def test_gh_retries_transient_502_server_errors(self):
+        sleeps: list[float] = []
+        with patch(
+            'opl_release.common.run',
+            side_effect=[
+                ReleaseError('gh failed: gh: Server Error (HTTP 502)'),
+                subprocess.CompletedProcess(['gh'], 0, stdout='{"ok": true}', stderr=''),
+            ],
+        ):
+            res = gh('repos/owner/demo', sleep_fn=sleeps.append)
+        self.assertEqual(res, {'ok': True})
+        self.assertEqual(sleeps, [1])
+
+    def test_wait_for_source_checks_ignores_dependabot_advisory_check(self):
+        with patch(
+            'opl_release.prepare.gh',
+            side_effect=[
+                {
+                    'check_runs': [
+                        {'name': 'CI', 'status': 'completed', 'conclusion': 'success'},
+                        {'name': 'Dependabot', 'status': 'completed', 'conclusion': 'failure', 'app': {'slug': 'dependabot'}},
+                    ]
+                },
+                {'statuses': []},
+            ],
+        ):
+            wait_for_source_checks('owner/demo', 'deadbeef', timeout=5)
 
 
 if __name__ == '__main__':

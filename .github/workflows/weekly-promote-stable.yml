@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      refresh_installers:
+        description: Force slipstreamed first-install DMG/EXE/DEB refresh after Stable promotion
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       snapshot_digest: ${{ steps.plan.outputs.snapshot_digest }}
       carrier_tag: ${{ steps.plan.outputs.carrier_tag }}
       carrier_version: ${{ steps.plan.outputs.carrier_version }}
+      framework_commit: ${{ steps.plan.outputs.framework_commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +68,7 @@ jobs:
           snap_doc = validate_channel_manifest(read_json(snap_path), expected_channel='snapshot')
           digest = manifest_digest(snap_doc)
           carrier = snap_doc.get('desktop_carrier') or {}
+          opl_base = snap_doc.get('opl_base') or {}
           should_promote = 'false' if target_id == stable_id else 'true'
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as fh:
@@ -70,6 +77,7 @@ jobs:
               fh.write(f'snapshot_digest={digest}\n')
               fh.write(f"carrier_tag={carrier.get('standard_release_tag', '')}\n")
               fh.write(f"carrier_version={carrier.get('display_version', '')}\n")
+              fh.write(f"framework_commit={opl_base.get('commit', '')}\n")
           print(json.dumps({
               'should_promote': should_promote == 'true',
               'snapshot_id': target_id,
@@ -158,7 +166,7 @@ jobs:
             --timeout-ms 3600000 \
             --runtime-profile standard \
             --product-profile app-repo/contracts/app-product-profile.json \
-            --dmg "$dmg_path" \
+            --dmg "$dmg" \
             --expected-sha256 "$dmg_sha" \
             --expected-team-id "$EXPECTED_TEAM_ID" \
             --gateway-account-email-file "$RUNNER_TEMP/vm-creds/email.txt" \
@@ -246,3 +254,93 @@ jobs:
           fi
           git commit -m "chore(channels): weekly promote verified snapshot ${SNAPSHOT_ID} to stable"
           git push origin HEAD:main
+
+  refresh-first-install-bundle:
+    name: Slipstream Weekly First-Install Bundle (New-User Seed Refresh)
+    needs: [select-snapshot, promote-stable]
+    if: >-
+      !inputs.dry_run
+      && ((needs.promote-stable.result == 'success' && vars.ENABLE_WEEKLY_INSTALLER_REFRESH == 'true')
+        || inputs.refresh_installers)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Mint scoped App workflow dispatch token
+        id: app_token
+        if: vars.PACKAGE_RELEASE_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PACKAGE_RELEASE_APP_ID }}
+          private-key: ${{ secrets.PACKAGE_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: one-person-lab-app,opl-catalog
+          permission-contents: read
+          permission-actions: write
+          permission-workflows: write
+
+      - name: Dispatch slipstreamed Standard + Full installer refresh when modules advanced
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token || github.token }}
+          OWNER: ${{ github.repository_owner }}
+          FORCE_REFRESH: ${{ inputs.refresh_installers }}
+          SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
+        run: |
+          set -euo pipefail
+          app_repo="${OWNER}/one-person-lab-app"
+          cat_repo="${OWNER}/opl-catalog"
+          stable_doc="channels/stable/manifest.json"
+          target_fw="$(jq -er '.opl_base.commit' "$stable_doc")"
+
+          mkdir -p "$RUNNER_TEMP/latest-app"
+          latest_json="$(gh api "repos/${app_repo}/releases/latest")"
+          latest_tag="$(jq -er .tag_name <<<"$latest_json")"
+          latest_published_at="$(jq -er .published_at <<<"$latest_json")"
+
+          gh release download "$latest_tag" --repo "$app_repo" --pattern opl-app-component-manifest.json --dir "$RUNNER_TEMP/latest-app" --clobber
+          bundled_fw="$(jq -r '.source_cohort.framework_sha // ""' "$RUNNER_TEMP/latest-app/opl-app-component-manifest.json")"
+          latest_ver="$(jq -er '.release_version // .version' "$RUNNER_TEMP/latest-app/opl-app-component-manifest.json")"
+
+          cat_pushed_at="$(gh api "repos/${cat_repo}/commits/main" --jq '.commit.committer.date')"
+
+          needs_refresh=false
+          reasons=()
+          if [ "$FORCE_REFRESH" = 'true' ]; then
+            needs_refresh=true
+            reasons+=("manual_force_refresh")
+          fi
+          if [ -n "$target_fw" ] && [ "$target_fw" != "$bundled_fw" ]; then
+            needs_refresh=true
+            reasons+=("framework_advanced:${bundled_fw:0:8}->${target_fw:0:8}")
+          fi
+          if [[ "$cat_pushed_at" > "$latest_published_at" ]]; then
+            needs_refresh=true
+            reasons+=("catalog_packages_updated_since_${latest_tag}")
+          fi
+
+          if [ "$needs_refresh" != 'true' ]; then
+            echo "Latest installer ${latest_tag} already bundles current Stable modules; skipping rebuild."
+            exit 0
+          fi
+
+          next_ver="$(python3 -c '
+          import sys
+          major, minor, patch = map(int, sys.argv[1].lstrip("v").split("."))
+          print(f"{major}.{minor}.{patch + 1}")
+          ' "$latest_ver")"
+          reason_str="$(IFS=', '; echo "${reasons[*]}")"
+          echo "Dispatching slipstreamed first-install refresh ${next_ver} (${reason_str})..."
+          gh workflow run release-stable.yml \
+            --repo "$app_repo" \
+            --ref main \
+            -f version="$next_ver" \
+            -f targets=all \
+            -f framework_ref="$target_fw" \
+            -f run_vm_smoke=true \
+            -f mark_latest=true \
+            -f release_notes_summary="每周稳定版首装包同步刷新（快照 ${SNAPSHOT_ID}）：内置最新验收通过的框架、插件与领域智能体离线种子，新用户首次下载安装即可零等待使用最新稳定能力；同壳层已安装老用户无需重复下载客户端。"

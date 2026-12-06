@@ -1,15 +1,22 @@
-# Shared release-note writer
+# Shared release-note writer (`gaofeng21cn/opl-release`)
 
-This directory owns the shared prose provider policy and fallback transport for OPL products (such as One Person Lab App Stable/Nightly). It does not own product release state, evidence acceptance, or qualification.
+`opl-release/scripts/release-note-writer` is the **single authoritative SSOT** for release-note provider policy, LLM fallback transport, and unified product/Sparkle release-note generation across the One Person Lab ecosystem.
 
-Edit **[policy.json](policy.json)** once to change provider order, Gateway endpoint, reasoning effort, timeout, Copilot CLI version, or credit budget. Consumers resolve `opl-release` `main` (or pin a commit/tag) once when preparing new notes and fetch `policy.json` and `writer.mjs` from that immutable commit.
+Edit **[policy.json](policy.json)** once to change provider order, Gateway endpoint, reasoning effort, timeout, Copilot CLI version, or credit budget.
 
-## Module & CLI Interface
+## Architecture & Two Entry Points
 
-- `policy`: Parsed and validated `opl_release_note_writer.v1` JSON policy.
-- `writeWithReleaseNoteFallback(prompt, accept, mechanical, options)`: Tries configured providers in policy order (`copilot` via `GITHUB_TOKEN`, then `gateway` via `OPL_RELEASE_NOTES_CODEX_API_KEY`), calling `accept(content, providerId)` to validate product formatting, and falling back to `mechanical()` when providers fail or reject.
-- `runCopilotReleaseNotes(prompt, token, model = 'auto')`: Runs isolated Copilot CLI in a clean temporary home without exposing Gateway credentials or repository checkouts.
-- `prepareCopilot()` / `node scripts/release-note-writer/writer.mjs --prepare`: Optional bootstrap for `@github/copilot@<version>`; failures leave Gateway and mechanical writers available.
-- `node scripts/release-note-writer/writer.mjs --help`: Prints CLI usage and exported symbols.
+1. **Unified Product & Companion CLI (`generate-product-notes.mjs`)**:
+   - Used directly by `reusable-macos-sparkle-release.yml` and owner release workflows (`opl-gateway-companion`, `opl-fleet-agent`, `opl-fleet-host`, `opl-fleet-link`, `photo-steward`, `opl-fleet-cockpit`, `opl-netfleet`, `one-person-lab-cloud`).
+   - Automatically resolves the predecessor SemVer tag (skipping rolling channel tags like `macos-stable`), collects Git commit subjects in the release window, strips robot preparation/sync commits (`chore: prepare ...`, `Sync ... Cask`), invokes `writeWithReleaseNoteFallback` (`copilot-auto` → OPL Gateway `deepseek-flash` → `gpt-6-luna` → deterministic mechanical grouping), and appends accurate per-surface installation & verification instructions plus the `compare` link.
+   - Emits both `--output release-notes.md` (for GitHub Releases) and `--sparkle-output sparkle-notes.md` (embedded into Sparkle 2 `appcast.xml` via `generate-appcast.sh --release-notes-file`).
 
-Run `node --test tests/release_note_writer.test.mjs` in `opl-release` to verify policy and fallback behavior.
+2. **Low-Level Fallback Transport (`writer.mjs`)**:
+   - Consumed by `generate-product-notes.mjs` and rich multi-repo aggregators such as `one-person-lab-app` (`prepare-shared-release-note-writer.mjs` resolving `gaofeng21cn/opl-release`).
+   - Exports `policy`, `writeWithReleaseNoteFallback(prompt, accept, mechanical, options)`, `runCopilotReleaseNotes`, and `prepareCopilot`.
+
+## Verification
+
+```bash
+node --test tests/release_note_writer.test.mjs tests/generate_product_notes.test.mjs
+```

@@ -1,0 +1,43 @@
+name: Notify Homebrew Tap Cask Sync
+description: Best-effort immediate repository_dispatch notification to homebrew-one-person-lab after a public DMG release
+
+inputs:
+  target:
+    description: Homebrew Cask target token in homebrew-one-person-lab (e.g. opl-gateway-companion)
+    required: true
+  release_tag:
+    description: Published vX.Y.Z release tag
+    required: true
+  tap_repository:
+    description: Target Homebrew Tap repository
+    required: false
+    default: gaofeng21cn/homebrew-one-person-lab
+  dispatch_token:
+    description: Optional PAT or GitHub App installation token with contents:write on tap_repository
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Trigger immediate Homebrew Cask sync when credentials are present
+      shell: bash
+      env:
+        TAP_REPO: ${{ inputs.tap_repository }}
+        TARGET_CASK: ${{ inputs.target }}
+        RELEASE_TAG: ${{ inputs.release_tag }}
+        DISPATCH_TOKEN: ${{ inputs.dispatch_token }}
+      run: |
+        set -euo pipefail
+        if [ -z "$DISPATCH_TOKEN" ]; then
+          echo "::notice::No cross-repo tap token supplied; daily scheduled sync in $TAP_REPO remains active."
+          exit 0
+        fi
+        GH_TOKEN="$DISPATCH_TOKEN" gh api \
+          --method POST \
+          "repos/$TAP_REPO/dispatches" \
+          -f event_type=sync-cask \
+          -f "client_payload[target]=$TARGET_CASK" \
+          -f "client_payload[release_tag]=$RELEASE_TAG" || {
+          echo "::warning::Immediate Homebrew Tap dispatch failed; daily scheduled sync in $TAP_REPO will reconcile."
+        }

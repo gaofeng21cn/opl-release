@@ -58,6 +58,21 @@ on:
         required: false
         default: ""
         type: string
+      brew_cask:
+        description: Optional Homebrew Cask token for installation instructions (for example opl-gateway-companion)
+        required: false
+        default: ""
+        type: string
+      distribution_profile:
+        description: Release note distribution footer profile (macos-sparkle or macos-windows-sparkle)
+        required: false
+        default: "macos-sparkle"
+        type: string
+      generate_release_notes:
+        description: Automatically generate unified Release Notes and embed Sparkle appcast notes
+        required: false
+        default: true
+        type: boolean
       expected_team_id:
         description: Expected Apple Developer Team ID
         required: true
@@ -89,7 +104,7 @@ on:
         default: ""
         type: string
       artifact_name:
-        description: Uploaded artifact name containing DMG, checksum, and appcast.xml
+        description: Uploaded artifact name containing DMG, checksum, appcast.xml, and release-notes.md
         required: false
         default: release-macos
         type: string
@@ -131,6 +146,10 @@ jobs:
           ref: ${{ inputs.toolchain_ref }}
           path: .opl-release-toolchain
           persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
 
       - name: Toolchain
         shell: bash
@@ -213,6 +232,32 @@ jobs:
           set -euo pipefail
           bash -euo pipefail -c "$BUILD_APP_COMMAND"
 
+      - name: Generate unified Release Notes and Sparkle update summary
+        if: inputs.generate_release_notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPL_RELEASE_NOTES_CODEX_API_KEY: ${{ secrets.OPL_RELEASE_NOTES_CODEX_API_KEY }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PRODUCT_NAME: ${{ inputs.display_name || inputs.volume_name }}
+          DIST_PROFILE: ${{ inputs.distribution_profile }}
+          BREW_CASK: ${{ inputs.brew_cask }}
+          DMG_NAME: ${{ inputs.dmg_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          node .opl-release-toolchain/scripts/release-note-writer/writer.mjs --prepare || true
+          node .opl-release-toolchain/scripts/release-note-writer/generate-product-notes.mjs \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$RELEASE_TAG" \
+            --product-name "$PRODUCT_NAME" \
+            --distribution-profile "$DIST_PROFILE" \
+            --brew-cask "$BREW_CASK" \
+            --dmg-name "$DMG_NAME" \
+            --output dist/release-notes.md \
+            --sparkle-output "$RUNNER_TEMP/sparkle-release-notes.md" \
+            --receipt-output dist/release-notes-receipt.json
+
       - name: Notarize app and DMG, generate signed appcast, and verify release bytes
         env:
           SCRIPTS_DIR: ${{ github.workspace }}/.opl-release-toolchain/scripts/macos-sparkle-release
@@ -245,14 +290,19 @@ jobs:
             --notary-profile "$OPL_MACOS_NOTARY_PROFILE" \
             --notary-keychain "$OPL_MACOS_NOTARY_KEYCHAIN"
 
-          "$SCRIPTS_DIR/generate-appcast.sh" \
-            --dmg "$dmg_path" \
-            --output "$appcast_path" \
-            --release-tag "$RELEASE_TAG" \
-            --repository "$GITHUB_REPOSITORY" \
-            --app "$app_path" \
-            --require-key-env \
+          appcast_args=(
+            --dmg "$dmg_path"
+            --output "$appcast_path"
+            --release-tag "$RELEASE_TAG"
+            --repository "$GITHUB_REPOSITORY"
+            --app "$app_path"
+            --require-key-env
             --expect-universal
+          )
+          if [[ -f "$RUNNER_TEMP/sparkle-release-notes.md" ]]; then
+            appcast_args+=(--release-notes-file "$RUNNER_TEMP/sparkle-release-notes.md")
+          fi
+          "$SCRIPTS_DIR/generate-appcast.sh" "${appcast_args[@]}"
 
           verify_args=(
             --dmg "$dmg_path"
@@ -279,6 +329,8 @@ jobs:
             dist/${{ inputs.dmg_name }}
             dist/${{ inputs.dmg_name }}.sha256
             dist/appcast.xml
+            dist/release-notes.md
+            dist/release-notes-receipt.json
           if-no-files-found: error
 
       - name: Emit standard opl.release-receipt.v1 artifact

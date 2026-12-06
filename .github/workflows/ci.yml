@@ -48,7 +48,8 @@ jobs:
         run: |
           bash -n scripts/macos-sparkle-release/*.sh
           node --check scripts/release-note-writer/writer.mjs
-          node --test tests/release_note_writer.test.mjs
+          node --check scripts/release-note-writer/generate-product-notes.mjs
+          node --test tests/release_note_writer.test.mjs tests/generate_product_notes.test.mjs
 
       - name: Diff whitespace check
         run: git diff --check
