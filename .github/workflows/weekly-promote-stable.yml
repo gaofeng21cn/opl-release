@@ -166,7 +166,7 @@ jobs:
             --timeout-ms 3600000 \
             --runtime-profile standard \
             --product-profile app-repo/contracts/app-product-profile.json \
-            --dmg "$dmg" \
+            --dmg "$dmg_path" \
             --expected-sha256 "$dmg_sha" \
             --expected-team-id "$EXPECTED_TEAM_ID" \
             --gateway-account-email-file "$RUNNER_TEMP/vm-creds/email.txt" \
