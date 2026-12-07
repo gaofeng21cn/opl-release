@@ -16,11 +16,12 @@ const mechanical = () => ({ overview: 'Recorded changes only.' })
 const valid = JSON.stringify({ overview: 'Drafts are preserved.' })
 
 test('each valid writer stops the chain; invalid product copy advances in policy order', async () => {
+  const copilotId = policy.providers.find((p) => p.type === 'copilot')?.id
   for (const winner of policy.providers.map((p) => p.id)) {
     const called = []
     const result = await writeWithReleaseNoteFallback('Public Git evidence', accept, mechanical, {
       ...options,
-      copilot: async () => { called.push(policy.providers[0].id); return winner === policy.providers[0].id ? valid : '{}'; },
+      copilot: async () => { called.push(copilotId); return winner === copilotId ? valid : '{}'; },
       request: async (url, init) => {
         assert.equal(url, policy.gateway_endpoint)
         assert.ok(init.signal instanceof AbortSignal)

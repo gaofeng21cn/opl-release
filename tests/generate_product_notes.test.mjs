@@ -54,6 +54,7 @@ test('filters release-bot preparation noise and builds structured mechanical fal
   const dir = initTempGitRepo()
   try {
     assert.equal(isNoiseCommit('chore: prepare opl-fleet-cockpit 0.1.60'), true)
+    assert.equal(isNoiseCommit('release: prepare v0.9.76'), true)
     assert.equal(isNoiseCommit('Sync opl-fleet-agent Cask from release'), true)
     assert.equal(isNoiseCommit('fix(sse): clean up heartbeat timers'), false)
 
