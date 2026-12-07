@@ -93,6 +93,10 @@ export async function writeWithReleaseNoteFallback(prompt, accept, mechanical, o
 
 /** Optional bootstrap; an installation failure leaves Gateway and mechanical writers available. */
 export async function prepareCopilot() {
+  if (process.env.OPL_RELEASE_NOTES_CODEX_API_KEY && policy.providers[0]?.type === 'gateway') {
+    console.log('Gateway release-note key configured; skipping Copilot CLI bootstrap.')
+    return
+  }
   const home = await mkdtemp(join(tmpdir(), 'opl-writer-bootstrap-'))
   try {
     await execute('npm', ['install', '--global', '@github/copilot@' + policy.copilot.version], {

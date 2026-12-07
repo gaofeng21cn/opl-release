@@ -24,8 +24,7 @@
     },
     {
       "subject_id": "opl-cloud",
-      "repository": "gaofeng21cn/one-person-lab-cloud",
-      "observe_only": true
+      "repository": "gaofeng21cn/one-person-lab-cloud"
     },
     {
       "subject_id": "opl-netfleet",
@@ -38,8 +37,7 @@
     },
     {
       "subject_id": "photo-steward",
-      "repository": "gaofeng21cn/photo-steward",
-      "observe_only": true
+      "repository": "gaofeng21cn/photo-steward"
     },
     {
       "subject_id": "u60-pro-companion",

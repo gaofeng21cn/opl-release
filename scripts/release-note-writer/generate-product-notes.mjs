@@ -18,7 +18,7 @@ const SEMVER_CORE_RE = /^(\d+)\.(\d+)\.(\d+)$/
 
 const NOISE_PATTERNS = [
   /^chore(?:\([^)]+\))?:\s*(?:prepare|bump|align|release)\b/i,
-  /^release(?:\([^)]+\))?:\s*v?\d+\.\d+\.\d+/i,
+  /^release(?:\([^)]+\))?:\s*(?:(?:prepare|bump|cut)\s+)?v?\d+\.\d+\.\d+/i,
   /^Sync\s+.+\s+Cask\s+from\s+release$/i,
   /^chore\(channels\):\s*(?:promote|stage|weekly promote)\b/i,
   /^Merge\s+branch\s+/i,
@@ -437,6 +437,10 @@ async function main() {
     mkdirSync(dirname(rcPath), { recursive: true })
     writeFileSync(rcPath, JSON.stringify(result.receipt, null, 2) + '\n', 'utf8')
   }
+
+  process.stderr.write(
+    `[release-note-writer] tag=${result.receipt.tag} prev=${result.receipt.previous_tag || 'none'} mode=${result.receipt.writer.mode} model=${result.receipt.writer.model || 'none'} commits=${result.receipt.commit_window.meaningful_commits}/${result.receipt.commit_window.total_commits}\n`,
+  )
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
