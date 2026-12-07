@@ -278,6 +278,16 @@ class ChannelManifestTests(unittest.TestCase):
         mutated_public['packages'][0]['payload_sha256'] = 'sha256:' + '8' * 64
         self.assertNotEqual(d1, compute_official_profile_digest(mutated_public))
 
+    def test_parse_framework_release_tag_accepts_standard_and_legacy_semver(self) -> None:
+        from opl_release.assemble_snapshot import parse_framework_release_tag
+
+        self.assertEqual(parse_framework_release_tag('v0.4.0'), '0.4.0')
+        self.assertEqual(parse_framework_release_tag('v1.0.0'), '1.0.0')
+        self.assertEqual(parse_framework_release_tag('framework-v0.3.39'), '0.3.39')
+        self.assertIsNone(parse_framework_release_tag('v1-final'))
+        self.assertIsNone(parse_framework_release_tag('v01.2.3'))
+        self.assertIsNone(parse_framework_release_tag('other-v1.0.0'))
+
 
 if __name__ == '__main__':
     unittest.main()
