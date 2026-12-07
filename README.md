@@ -51,4 +51,4 @@ PYTHONPATH=src python3 -m opl_release observe --fleet fleet.json --output fleet-
 PYTHONPATH=src python3 -m opl_release emit-receipt --subject-id opl-netfleet --lane macos-candidate --stage candidate_built --version 0.9.32 --tag v0.9.32 --output release-receipt.json
 ```
 
-See [architecture](docs/architecture.md), [migration and cutover](docs/migration-cutover.md), and the [release-note writer guide](scripts/release-note-writer/README.md).
+See [architecture](docs/architecture.md), [naming and versioning standard](docs/naming-and-versioning.md), [migration and cutover](docs/migration-cutover.md), and the [release-note writer guide](scripts/release-note-writer/README.md).

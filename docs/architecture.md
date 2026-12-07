@@ -4,7 +4,7 @@
 
 1. **`one-person-lab` (OPL Framework v2)**: Owns the local runtime (`opld`, `opl.db`, Pack/Workspace/Connect/Runway/Ledger) and its own `publish-framework.yml`. It is a peer product inside `fleet.json`, not the family DevOps controller.
 2. **`opl-catalog` (Software Catalog Trust Root)**: Owns consumer-facing package metadata (`catalog-index.json`, descriptors, allowlists, signing public keys, and SLSA build provenance). It carries zero cross-repo write secrets.
-3. **`opl-release` (Horizontal Release Platform)**: Owns unified release configuration (`opl.release.v1`), standard lane receipts (`opl.release-receipt.v1`), reusable release workflows, and candidate freeze/resume automation.
+3. **`opl-release` (Horizontal Release Platform)**: Owns unified release configuration (`opl.release.v1`), standard lane receipts (`opl.release-receipt.v1`), the canonical [naming and versioning standard](naming-and-versioning.md), reusable release workflows, and candidate freeze/resume automation.
 
 ## Zero-Hardcoding Protocol Model
 
