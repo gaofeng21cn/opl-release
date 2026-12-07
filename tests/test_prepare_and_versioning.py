@@ -29,6 +29,7 @@ class PrepareAndVersioningTests(unittest.TestCase):
             patch('opl_release.prepare.git', return_value='head'),
             patch('opl_release.prepare.read_declared_version', return_value='0.2.2'),
             patch('opl_release.prepare.delivery_changed', return_value=True),
+            patch('opl_release.prepare.commit_subjects_since', return_value=['fix: keep patch']),
             patch('opl_release.prepare.run', side_effect=[subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1)]),
         ):
             result = plan_candidate(Path.cwd(), cfg, published)
@@ -92,6 +93,71 @@ class PrepareAndVersioningTests(unittest.TestCase):
 
             resumed = plan_candidate(root, cfg, published)
             self.assertEqual((resumed['status'], resumed['source_commit']), ('resume', frozen))
+
+    def test_plan_candidate_bumps_minor_on_conventional_feat_and_patch_on_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._git(root, 'init', '--quiet')
+            self._git(root, 'config', 'user.name', 'Test')
+            self._git(root, 'config', 'user.email', 'test@example.invalid')
+            (root / 'app').mkdir()
+            (root / 'app/main.py').write_text('print(1)\n')
+            (root / 'product-version.json').write_text('{"version":"0.9.76"}\n')
+            (root / 'README.md').write_text('docs\n')
+            self._git(root, 'add', '--all')
+            self._git(root, 'commit', '--quiet', '-m', 'chore: init')
+            base = self._git(root, 'rev-parse', 'HEAD')
+
+            cfg = {
+                'tag_prefix': 'v',
+                'tag_suffix': '',
+                'delivery_paths': ['app'],
+                'version_files': [{'path': 'product-version.json', 'kind': 'json'}],
+            }
+            published = {'version': '0.9.76', 'source_commit': base}
+
+            # 1. Docs feat outside delivery_paths + runtime fix inside delivery_paths -> patch bump
+            (root / 'README.md').write_text('docs feat\n')
+            self._git(root, 'add', 'README.md')
+            self._git(root, 'commit', '--quiet', '-m', 'feat: update docs outside delivery')
+
+            (root / 'app/main.py').write_text('print(2)\n')
+            self._git(root, 'add', 'app/main.py')
+            self._git(root, 'commit', '--quiet', '-m', 'fix: patch bug')
+            res_fix = plan_candidate(root, cfg, published)
+            self.assertEqual((res_fix['status'], res_fix['version'], res_fix['tag']), ('needs_release', '0.9.77', 'v0.9.77'))
+
+            # 2. Scoped feat inside delivery_paths -> minor bump, reset patch
+            (root / 'app/main.py').write_text('print(3)\n')
+            self._git(root, 'add', 'app/main.py')
+            self._git(root, 'commit', '--quiet', '-m', 'feat(router): add batch upgrade')
+            res_feat = plan_candidate(root, cfg, published)
+            self.assertEqual((res_feat['status'], res_feat['version'], res_feat['tag']), ('needs_release', '0.10.0', 'v0.10.0'))
+
+            # 3. Breaking feat! inside delivery_paths -> minor bump (never auto-bump major)
+            root_breaking = root / 'breaking_case'
+            root_breaking.mkdir()
+            self._git(root_breaking, 'init', '--quiet')
+            self._git(root_breaking, 'config', 'user.name', 'Test')
+            self._git(root_breaking, 'config', 'user.email', 'test@example.invalid')
+            (root_breaking / 'app').mkdir()
+            (root_breaking / 'app/main.py').write_text('print(1)\n')
+            (root_breaking / 'product-version.json').write_text('{"version":"0.9.76"}\n')
+            self._git(root_breaking, 'add', '--all')
+            self._git(root_breaking, 'commit', '--quiet', '-m', 'chore: init')
+            base_b = self._git(root_breaking, 'rev-parse', 'HEAD')
+            (root_breaking / 'app/main.py').write_text('print(2)\n')
+            self._git(root_breaking, 'add', 'app/main.py')
+            self._git(root_breaking, 'commit', '--quiet', '-m', 'feat!: breaking api')
+            res_breaking = plan_candidate(root_breaking, cfg, {'version': '0.9.76', 'source_commit': base_b})
+            self.assertEqual((res_breaking['status'], res_breaking['version'], res_breaking['tag']), ('needs_release', '0.10.0', 'v0.10.0'))
+
+            # 4. Manual pre-bump (0.9.76 -> 1.0.0) preserved untouched even with feat commits
+            (root / 'product-version.json').write_text('{"version":"1.0.0"}\n')
+            self._git(root, 'add', 'product-version.json')
+            self._git(root, 'commit', '--quiet', '-m', 'chore: graduate to 1.0.0')
+            res_manual = plan_candidate(root, cfg, published)
+            self.assertEqual((res_manual['status'], res_manual['version'], res_manual['tag']), ('needs_release', '1.0.0', 'v1.0.0'))
 
     def test_update_version_files_handles_json_toml_python_xml_and_plist(self):
         with tempfile.TemporaryDirectory() as tmp:

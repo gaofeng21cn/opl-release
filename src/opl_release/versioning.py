@@ -10,6 +10,22 @@ from pathlib import Path
 from .common import ReleaseError, read_json, safe_path, version_tuple, write_json
 
 
+FEAT_SUBJECT_RE = re.compile(r'^feat(?:\([^)\r\n]+\))?!?:(?:\s|$)', re.IGNORECASE)
+
+
+def has_feature_commit(subjects: list[str] | tuple[str, ...]) -> bool:
+    """Return True if any commit subject represents a Conventional Commits feat."""
+    return any(FEAT_SUBJECT_RE.match(subject.strip()) for subject in subjects if isinstance(subject, str))
+
+
+def next_semantic_version(version: str, subjects: list[str] | tuple[str, ...]) -> str:
+    """Compute the next SemVer version based on commit subjects (feat -> minor+1, else patch+1)."""
+    major, minor, patch = version_tuple(version)
+    if has_feature_commit(subjects):
+        return f'{major}.{minor + 1}.0'
+    return f'{major}.{minor}.{patch + 1}'
+
+
 def read_declared_version(root: Path, version_files: list[dict]) -> str:
     if not version_files:
         raise ReleaseError('No version_files declared')

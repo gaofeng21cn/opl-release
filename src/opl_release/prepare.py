@@ -10,7 +10,7 @@ import time
 from .common import ReleaseError, gh, git, run, version_tuple
 from .config import load_release_config_from_dir
 from .probes import probe_channel
-from .versioning import read_declared_version, update_version_files
+from .versioning import next_semantic_version, read_declared_version, update_version_files
 
 
 def tag_for(cfg: dict, version: str) -> str:
@@ -24,6 +24,17 @@ def delivery_changed(root: Path, base_commit: str, delivery_paths: list[str]) ->
     if res.returncode not in (0, 1):
         raise ReleaseError('Cannot compare delivery paths against published commit')
     return res.returncode == 1
+
+
+def commit_subjects_since(root: Path, base_commit: str, delivery_paths: list[str]) -> list[str]:
+    """Collect non-merge commit subjects affecting delivery paths since base_commit."""
+    argv = ['git', 'log', '--no-merges', '--format=%s', f'{base_commit}..HEAD']
+    if delivery_paths:
+        argv += ['--', *delivery_paths]
+    res = run(argv, cwd=root, check=False)
+    if res.returncode != 0:
+        return []
+    return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 
 def plan_candidate(root: Path, cfg: dict, published: dict | None) -> dict:
@@ -42,8 +53,8 @@ def plan_candidate(root: Path, cfg: dict, published: dict | None) -> dict:
         if version_tuple(current) < version_tuple(pub_version):
             raise ReleaseError('Declared version regresses the published channel')
         if current == pub_version:
-            a, b, c = version_tuple(current)
-            current = f'{a}.{b}.{c + 1}'
+            subjects = commit_subjects_since(root, published['source_commit'], cfg.get('delivery_paths', []))
+            current = next_semantic_version(current, subjects)
     while True:
         tag = tag_for(cfg, current)
         existing = run(['git', 'rev-parse', '--verify', f'refs/tags/{tag}^{{commit}}'], cwd=root, check=False)

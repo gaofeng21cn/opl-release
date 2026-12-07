@@ -27,11 +27,18 @@ This document defines the canonical naming and semantic versioning rules for the
 
 1. **Pure SemVer 2.0 (`MAJOR.MINOR.PATCH`)**:
    - All `opl.package.v2` manifests, `opl-catalog` `v2_release.version` entries, and product `product-version.json` / `package.json` / `pyproject.toml` descriptors MUST use strict numeric `MAJOR.MINOR.PATCH` (no `CalVer` dates, no `v` prefix inside JSON version fields).
-2. **Lifecycle graduation (`0.x.y` -> `1.0.0`)**:
-   - Use `0.x.y` during active pre-GA iteration.
-   - Graduate a product to `1.0.0` once it reaches sustained production maturity instead of accumulating high `0.9.99+` patch chains.
-3. **Single-product repositories use `vX.Y.Z` tags**:
+2. **Automated Conventional Commits SemVer Bumping**:
+   - Release automation computes the next version from non-merge commits affecting delivery paths since the last published source commit:
+     - Any commit matching `^feat(?:\([^)]+\))?!?:` -> bump **`MINOR + 1`** and reset **`PATCH = 0`** (`a.(b+1).0`).
+     - Other commits (`fix:`, `perf:`, `refactor:`, `chore:`, `docs:`, etc.) -> bump **`PATCH + 1`** (`a.b.(c+1)`).
+   - **`MAJOR` bumps remain strictly manual**: graduation from `0.x.y -> 1.0.0` or breaking upgrades `1.x.y -> 2.0.0` are declared explicitly by maintainers in the version descriptor or manual dispatch/tag; automation MUST preserve any manually pre-bumped higher version rather than overriding it.
+   - **Monotonicity & no empty releases**: Versions MUST strictly advance and never regress. Never cut empty or no-op releases solely to change version numbers; apply graduations naturally on each repository's next real release.
+3. **Lifecycle graduation (`0.x.y` -> `1.0.0`) & No `v0.*` Ceilings**:
+   - Use `0.x.y` during active pre-GA iteration, and graduate a product to `1.0.0` once it reaches sustained production maturity instead of accumulating high `0.9.99+` or `0.1.99+` chains (current GA graduation candidates: `opl-netfleet`, `one-person-lab-cloud`, `opl-fleet-cockpit`, `opl-flow`).
+   - All release workflows, self-updaters, manifest validators, and deployment gates MUST accept any valid SemVer tag matching `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` and MUST NOT hardcode `v0.*` ceilings.
+4. **Single-product repositories use `vX.Y.Z` tags**:
    - Single-product repositories MUST tag releases cleanly as `vMAJOR.MINOR.PATCH` (`vX.Y.Z`).
    - Scoped tag prefixes (e.g., `framework-v0.3.39` in `one-person-lab`) are permitted **only** in multi-artifact repositories that publish distinct release trains from one repository.
-4. **Single version truth per repository**:
+5. **Single version truth per repository & independent version trains**:
    - Repositories delivering multiple surfaces (e.g., `photo-steward` publishing both `opl.package.v2` and macOS DMG, or `opl-netfleet` publishing OpenWrt packages and macOS DMG) MUST synchronize all surface manifests from one canonical version on each release.
+   - Unify versioning rules across the ecosystem rather than forcing unrelated products onto identical version numbers.
