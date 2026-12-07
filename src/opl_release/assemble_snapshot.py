@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from typing import Any, Callable
@@ -51,6 +52,17 @@ def _resolve_tag_commit(repo: str, tag: str) -> str:
     return sha
 
 
+_FRAMEWORK_TAG_RE = re.compile(r'^(?:framework-)?v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$')
+
+
+def parse_framework_release_tag(tag: str) -> str | None:
+    """Extract SemVer string from unified vX.Y.Z or legacy framework-vX.Y.Z release tags."""
+    if not isinstance(tag, str):
+        return None
+    match = _FRAMEWORK_TAG_RE.fullmatch(tag.strip())
+    return match.group(1) if match else None
+
+
 def compute_official_profile_digest(cat_doc: dict[str, Any]) -> str:
     pkg_tuples: list[tuple[str, str, str]] = []
     for pkg in (cat_doc.get('packages') or []):
@@ -91,9 +103,9 @@ def default_live_sources(
         if rel.get('draft') or rel.get('prerelease'):
             continue
         tag = str(rel.get('tag_name') or '')
-        if not tag.startswith('framework-v'):
+        ver = parse_framework_release_tag(tag)
+        if not ver:
             continue
-        ver = tag.removeprefix('framework-v')
         tar_name = f'one-person-lab-framework-{ver}.tar.gz'
         sha_name = f'{tar_name}.sha256'
         assets = {a.get('name'): a for a in (rel.get('assets') or [])}
@@ -116,7 +128,7 @@ def default_live_sources(
                 }
                 break
     if not selected_fw:
-        raise ReleaseError(f'No verified published framework-v* release found in {framework_repo}')
+        raise ReleaseError(f'No verified published v* or framework-v* release found in {framework_repo}')
 
     dsh_index = _gh_release_asset_json(shell_repo, 'dsh-plugins-latest', 'dsh-plugin-index.json')
     raw_plugins = dsh_index.get('plugins')

@@ -36,9 +36,9 @@ This document defines the canonical naming and semantic versioning rules for the
 3. **Lifecycle graduation (`0.x.y` -> `1.0.0`) & No `v0.*` Ceilings**:
    - Use `0.x.y` during active pre-GA iteration, and graduate a product to `1.0.0` once it reaches sustained production maturity instead of accumulating high `0.9.99+` or `0.1.99+` chains (current GA graduation candidates: `opl-netfleet`, `one-person-lab-cloud`, `opl-fleet-cockpit`, `opl-flow`).
    - All release workflows, self-updaters, manifest validators, and deployment gates MUST accept any valid SemVer tag matching `^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$` and MUST NOT hardcode `v0.*` ceilings.
-4. **Single-product repositories use `vX.Y.Z` tags**:
-   - Single-product repositories MUST tag releases cleanly as `vMAJOR.MINOR.PATCH` (`vX.Y.Z`).
-   - Scoped tag prefixes (e.g., `framework-v0.3.39` in `one-person-lab`) are permitted **only** in multi-artifact repositories that publish distinct release trains from one repository.
+4. **All single-product repositories use `vX.Y.Z` tags**:
+   - Every single-product repository (including `one-person-lab` / OPL Framework) MUST tag new releases cleanly as plain `vMAJOR.MINOR.PATCH` (`vX.Y.Z`), with zero repo-specific tag prefixes.
+   - Historical `framework-v*` releases in `one-person-lab` remain readable for backwards compatibility only.
 5. **Single version truth per repository & independent version trains**:
    - Repositories delivering multiple surfaces (e.g., `photo-steward` publishing both `opl.package.v2` and macOS DMG, or `opl-netfleet` publishing OpenWrt packages and macOS DMG) MUST synchronize all surface manifests from one canonical version on each release.
    - Unify versioning rules across the ecosystem rather than forcing unrelated products onto identical version numbers.
