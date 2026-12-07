@@ -19,6 +19,10 @@
       "repository": "gaofeng21cn/opl-fleet-cockpit"
     },
     {
+      "subject_id": "opl-fleet-bridge",
+      "repository": "gaofeng21cn/opl-fleet-bridge"
+    },
+    {
       "subject_id": "opl-cloud",
       "repository": "gaofeng21cn/one-person-lab-cloud",
       "observe_only": true
