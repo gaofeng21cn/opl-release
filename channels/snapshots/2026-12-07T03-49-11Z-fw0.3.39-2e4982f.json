@@ -1,0 +1,45 @@
+{
+  "schema": "opl_channel_manifest.v1",
+  "channel": "snapshot",
+  "snapshot_id": "2026-12-07T03-49-11Z-fw0.3.39-2e4982f",
+  "published_at": "2026-12-07T03:49:11Z",
+  "min_shell_abi": 1,
+  "desktop_carrier": {
+    "display_version": "1.0.0",
+    "updater_version": "1.0.0",
+    "shell_fingerprint": "sha256:c794eeb99d13861c83de321b0ade13f917ca9b9655f9315252ca71216eb2cae7",
+    "standard_release_tag": "v1.0.0",
+    "full_baseline_tag": "v1.0.0",
+    "mirror_base_path": "/app-releases/v1.0.0"
+  },
+  "opl_base": {
+    "version": "0.3.39",
+    "commit": "d7d8152e2a654e292db6200e09582a44061d37a0",
+    "archive_path": "/framework-releases/framework-v0.3.39/one-person-lab-framework-0.3.39.tar.gz",
+    "sha256": "1f2d8ca123bd47ebec0991af8eaaf502d07cb7c501318638093f98083e88eb45",
+    "min_shell_abi": 1
+  },
+  "dsh_plugins": {
+    "composition_id": "opl-agy-native-0.1.8+opl-channel-weixin-0.3.1+opl-codex-agents-0.1.13+opl-codex-native-0.1.14+opl-dsh-tool-mcp-0.1.5+opl-flow-workbench-0.1.6+opl-framework-bridge-0.1.16+opl-host-core-0.1.25+opl-materials-space-0.1.13+opl-mcp-apps-0.1.12+opl-runtime-status-0.1.9+opl-studio-client-0.1.34+opl-superagent-0.1.12+opl-team-bots-0.1.12+opl-web-routes-0.1.9",
+    "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
+    "reload_mode": "renderer_reload"
+  },
+  "runtime_engines": {
+    "codex_cli": {
+      "version": "0.174.0",
+      "package_url": "/runtime-deps/codex/codex-0.174.0.tgz",
+      "shasum": "3062d3048a5e9e2077782fca8cf9ca7721e17317",
+      "integrity": "sha512-lPOTUPn9688OtXstkfYbllzTrvOjdQQO5n6Z9k6+H6R4G8Yn6ZIJULBlDoDCEmZkQkRhJB0eohT2i7PjjYjxTQ=="
+    },
+    "agy_cli": {
+      "version": "1.5.24",
+      "fallback_harness": "embedded_gemini_l2",
+      "manifest_url": "/runtime-deps/manifest.json"
+    }
+  },
+  "catalog_snapshot": {
+    "index_path": "/catalog/catalog-index.json",
+    "catalog_commit": "2e4982fbc67983f7ddd847a6d4ebcf221e43bc1f",
+    "official_profile_digest": "sha256:989ecd11d3ecf8cda556a4352ce343e1093499df78b4b3349c1888b12ab982a6"
+  }
+}
