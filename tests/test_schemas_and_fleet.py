@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class SchemaAndFleetTests(unittest.TestCase):
     def test_fleet_json_is_valid_and_has_unique_subjects(self):
+        self.assertTrue((ROOT / 'docs' / 'naming-and-versioning.md').is_file())
         fleet = json.loads((ROOT / 'fleet.json').read_text(encoding='utf-8'))
         validated = validate_fleet_manifest(fleet)
         self.assertEqual(validated['schema_version'], 'opl.release-fleet.v1')
@@ -21,6 +22,8 @@ class SchemaAndFleetTests(unittest.TestCase):
         self.assertFalse(by_id['opl-framework'].get('observe_only', False))
         self.assertIs(by_id['opl-app'].get('enable_owner_dispatch'), False)
         self.assertFalse(by_id['opl-app'].get('observe_only', False))
+        for row in validated['products']:
+            self.assertRegex(row['subject_id'], r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$')
 
     def test_owner_dispatch_gate_rejects_string_values(self):
         fleet = json.loads((ROOT / 'fleet.json').read_text(encoding='utf-8'))
