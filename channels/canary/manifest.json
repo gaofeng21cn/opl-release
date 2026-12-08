@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-08T10-08-54Z-fw0.4.1-bf9243e",
-  "published_at": "2026-12-08T10:08:54Z",
+  "snapshot_id": "2026-12-08T13-45-20Z-fw0.4.1-bf9243e",
+  "published_at": "2026-12-08T13:45:20Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.0.1",
@@ -20,7 +20,7 @@
     "min_shell_abi": 1
   },
   "dsh_plugins": {
-    "composition_id": "opl-agy-native-0.1.14+opl-channel-weixin-0.3.1+opl-codex-agents-0.1.19+opl-codex-native-0.1.20+opl-dsh-tool-mcp-0.1.5+opl-flow-workbench-0.1.10+opl-framework-bridge-0.1.22+opl-host-core-0.1.31+opl-materials-space-0.1.19+opl-mcp-apps-0.1.16+opl-media-preview-0.1.1+opl-runtime-status-0.1.13+opl-studio-client-0.1.41+opl-superagent-0.1.16+opl-team-bots-0.1.16+opl-web-routes-0.1.13",
+    "composition_id": "opl-agy-native-0.1.14+opl-channel-weixin-0.3.1+opl-codex-agents-0.1.19+opl-codex-native-0.1.20+opl-dsh-tool-mcp-0.1.5+opl-flow-workbench-0.1.10+opl-framework-bridge-0.1.22+opl-host-core-0.1.31+opl-materials-space-0.1.19+opl-mcp-apps-0.1.16+opl-media-preview-0.1.1+opl-runtime-status-0.1.13+opl-studio-client-0.1.42+opl-superagent-0.1.16+opl-team-bots-0.1.16+opl-web-routes-0.1.13",
     "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
     "reload_mode": "renderer_reload"
   },
