@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,20 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
         for script in scripts:
             res = subprocess.run(['bash', '-n', str(script)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f'{script.name}: {res.stderr}')
+
+    def test_verify_macos_release_enforces_sparkle_localization_and_zsh_syntax(self):
+        script = ROOT / 'scripts/macos-sparkle-release/verify-macos-release.sh'
+        text = script.read_text(encoding='utf-8')
+        for required_key in (
+            'CFBundleAllowMixedLocalizations',
+            'CFBundleDevelopmentRegion',
+            'CFBundleLocalizations',
+        ):
+            self.assertIn(required_key, text)
+        zsh_bin = shutil.which('zsh')
+        if zsh_bin:
+            res = subprocess.run([zsh_bin, '-n', str(script)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f'{script.name} zsh -n: {res.stderr}')
 
     def test_workflows_do_not_reference_legacy_framework_pins_or_internal_src(self):
         workflows = sorted((ROOT / '.github/workflows').glob('*.yml'))

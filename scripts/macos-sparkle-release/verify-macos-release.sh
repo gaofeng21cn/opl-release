@@ -120,6 +120,7 @@ DISPLAY_NAME="$(plutil -extract CFBundleDisplayName raw "$APP_PATH/Contents/Info
 ACTUAL_FEED_URL="$(plutil -extract SUFeedURL raw "$APP_PATH/Contents/Info.plist")"
 ACTUAL_PUBLIC_ED_KEY="$(plutil -extract SUPublicEDKey raw "$APP_PATH/Contents/Info.plist")"
 ACTUAL_AUTO_CHECKS="$(plutil -extract SUEnableAutomaticChecks raw "$APP_PATH/Contents/Info.plist")"
+ACTUAL_MIXED_L10N="$(plutil -extract CFBundleAllowMixedLocalizations raw "$APP_PATH/Contents/Info.plist" 2>/dev/null || true)"
 SPARKLE_FRAMEWORK="$APP_PATH/Contents/Frameworks/Sparkle.framework"
 SPARKLE_BIN="$SPARKLE_FRAMEWORK/Versions/B/Sparkle"
 
@@ -151,6 +152,23 @@ if [[ "$ACTUAL_AUTO_CHECKS" != "true" ]]; then
   echo "Expected SUEnableAutomaticChecks=true, got ${ACTUAL_AUTO_CHECKS:-none}." >&2
   exit 1
 fi
+if [[ "$ACTUAL_MIXED_L10N" != "true" ]]; then
+  echo "Expected CFBundleAllowMixedLocalizations=true, got ${ACTUAL_MIXED_L10N:-none}." >&2
+  exit 1
+fi
+python3 - "$APP_PATH/Contents/Info.plist" <<'PY'
+import plistlib
+from pathlib import Path
+import sys
+
+info = plistlib.loads(Path(sys.argv[1]).read_bytes())
+region = info.get("CFBundleDevelopmentRegion")
+if not isinstance(region, str) or not region.strip():
+    raise SystemExit("CFBundleDevelopmentRegion is missing or empty in Info.plist.")
+localizations = info.get("CFBundleLocalizations")
+if not isinstance(localizations, list) or not {"zh-Hans", "zh_CN", "en"}.issubset(localizations):
+    raise SystemExit("CFBundleLocalizations must include zh-Hans, zh_CN, and en.")
+PY
 if [[ ! -d "$SPARKLE_FRAMEWORK" || ! -f "$SPARKLE_BIN" ]]; then
   echo "Sparkle.framework is missing from the app bundle." >&2
   exit 1
