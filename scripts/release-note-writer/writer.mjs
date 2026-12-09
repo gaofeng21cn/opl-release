@@ -108,7 +108,19 @@ export async function prepareCopilot() {
   finally { await rm(home, { recursive: true, force: true }) }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+import { realpathSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+function isDirectCliEntry(metaUrl, argvPath) {
+  if (!argvPath) return false
+  try {
+    return metaUrl === pathToFileURL(realpathSync(argvPath)).href
+  } catch {
+    return metaUrl === pathToFileURL(resolve(argvPath)).href
+  }
+}
+
+if (isDirectCliEntry(import.meta.url, process.argv[1])) {
   if (process.argv[2] === '--prepare') {
     await prepareCopilot()
   } else if (process.argv[2] === '--help' || process.argv[2] === '-h') {

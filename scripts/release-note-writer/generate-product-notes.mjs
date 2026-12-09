@@ -8,7 +8,7 @@
  * and emits both full GitHub Release notes and concise Sparkle appcast notes.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -443,7 +443,16 @@ async function main() {
   )
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+function isDirectCliEntry(metaUrl, argvPath) {
+  if (!argvPath) return false
+  try {
+    return metaUrl === pathToFileURL(realpathSync(argvPath)).href
+  } catch {
+    return metaUrl === pathToFileURL(resolve(argvPath)).href
+  }
+}
+
+if (isDirectCliEntry(import.meta.url, process.argv[1])) {
   main().catch((err) => {
     console.error(err instanceof Error ? err.message : String(err))
     process.exit(1)
