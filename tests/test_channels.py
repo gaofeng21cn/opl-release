@@ -244,6 +244,93 @@ class ChannelManifestTests(unittest.TestCase):
                     require_qualification=True,
                 )
 
+    def test_android_carrier_and_runtime_optional_pointers_and_discovery(self) -> None:
+        from opl_release.assemble_snapshot import assemble_canary_snapshot, discover_android_release_pointers
+
+        releases = [
+            {
+                'tag_name': 'android-v1.0.1-beta.4',
+                'draft': False,
+                'prerelease': True,
+                'assets': [
+                    {'name': 'OnePersonLab-Android-arm64.apk', 'digest': 'sha256:' + 'c' * 64},
+                    {'name': 'Android-SHA256SUMS.txt'},
+                    {'name': 'opl-studio-android-0.1.35-linux-arm64.tar.zst', 'digest': 'sha256:' + 'd' * 64},
+                    {'name': 'opl-studio-android-0.1.35-linux-arm64.tar.zst.json'},
+                    {'name': 'opl-studio-android-0.1.35-linux-arm64.tar.zst.json.sig'},
+                ],
+            }
+        ]
+        carrier, runtime = discover_android_release_pointers(releases)
+        assert carrier is not None
+        assert runtime is not None
+        self.assertEqual(carrier['display_version'], '1.0.1-beta.4')
+        self.assertEqual(carrier['release_tag'], 'android-v1.0.1-beta.4')
+        self.assertEqual(carrier['apk_sha256'], 'sha256:' + 'c' * 64)
+        self.assertTrue(carrier['prerelease'])
+        self.assertEqual(runtime['studio_version'], '0.1.35')
+        self.assertEqual(runtime['signature_namespace'], 'opl-studio-android-runtime-v1')
+        self.assertEqual(runtime['archive_sha256'], 'sha256:' + 'd' * 64)
+
+        with tempfile.TemporaryDirectory() as td:
+            channels_dir = Path(td) / 'channels'
+            mock_sources = {
+                'framework': {
+                    'tag': 'v0.4.0',
+                    'version': '0.4.0',
+                    'commit': 'a6ed45a7b4379cb10116d713b3d06ccdad308ebf',
+                    'sha256': '0c4de94131f44c78d51db536f047e22002e0bc0cfce2518c0eaaefc02fa00d3f',
+                },
+                'dsh_composition_id': 'opl-studio-client-0.1.35',
+                'app_tag': 'v1.0.1',
+                'app_manifest': {
+                    'version': '1.0.1',
+                    'updater_version': '1.0.1',
+                    'shell_fingerprint': 'sha256:' + 'a' * 64,
+                },
+                'android_carrier': carrier,
+                'android_runtime': runtime,
+                'catalog_commit': '0b184a0b8bd6f329d2c70acd0864725b2f9fb398',
+                'official_profile_digest': 'sha256:' + 'b' * 64,
+            }
+            res1 = assemble_canary_snapshot(
+                channels_dir,
+                snapshot_id='2026-12-09T06-00-00Z-android1',
+                published_at='2026-12-09T06:00:00Z',
+                source_fetcher=lambda: mock_sources,
+            )
+            self.assertEqual(res1['status'], 'snapshot_published')
+            canary_doc = read_json(channels_dir / 'canary' / 'manifest.json')
+            self.assertEqual(canary_doc['android_carrier']['display_version'], '1.0.1-beta.4')
+            self.assertEqual(canary_doc['android_runtime']['studio_version'], '0.1.35')
+
+            self.assertEqual(
+                assemble_canary_snapshot(channels_dir, source_fetcher=lambda: mock_sources)['status'],
+                'unchanged',
+            )
+
+            updated_sources = json.loads(json.dumps(mock_sources))
+            updated_sources['android_runtime']['studio_version'] = '0.1.36'
+            updated_sources['android_runtime']['archive_asset'] = 'opl-studio-android-0.1.36-linux-arm64.tar.zst'
+            res2 = assemble_canary_snapshot(
+                channels_dir,
+                snapshot_id='2026-12-09T06-10-00Z-android2',
+                published_at='2026-12-09T06:10:00Z',
+                source_fetcher=lambda: updated_sources,
+            )
+            self.assertEqual(res2['status'], 'snapshot_published')
+
+            bad_manifest = _sample_manifest('2026-12-09T06-20-00Z-bad-android')
+            bad_manifest['android_carrier'] = {
+                'display_version': '1.0.1',
+                'release_tag': 'v1.0.1',
+                'apk_asset': 'OnePersonLab-Android-arm64.apk',
+                'apk_sha256': 'not-a-sha',
+                'mirror_base_path': '/app-releases/v1.0.1',
+            }
+            with self.assertRaisesRegex(ReleaseError, 'android_carrier.apk_sha256'):
+                validate_channel_manifest(bad_manifest)
+
     def test_official_profile_digest_reads_nested_manifest_and_ignores_private_or_retired(self) -> None:
         from opl_release.assemble_snapshot import compute_official_profile_digest
 
