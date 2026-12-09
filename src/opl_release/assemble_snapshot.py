@@ -71,6 +71,33 @@ def _resolve_tag_commit(repo: str, tag: str) -> str:
 
 _FRAMEWORK_TAG_RE = re.compile(r'^(?:framework-)?v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$')
 _ANDROID_TAG_RE = re.compile(r'^(?:android-)?v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$')
+_SEMVER_RANK_RE = re.compile(
+    r'^(?:android-runtime-|android-|framework-)?v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$'
+)
+
+
+def opl_semver_rank_key(
+    raw: str,
+) -> tuple[int, int, int, int, int, tuple[tuple[int, int | str], ...]] | None:
+    """Return an OPL Epoch-1-aware SemVer 2.0.0 comparison key, or None if invalid.
+
+    Epoch 1 (unified SemVer major 1..19) outranks Epoch 0 (0.x and legacy calendar 20+ releases).
+    """
+    if not isinstance(raw, str):
+        return None
+    match = _SEMVER_RANK_RE.fullmatch(raw.strip())
+    if not match:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    epoch = 1 if 1 <= major < 20 else 0
+    pre_raw = match.group(4)
+    if not pre_raw:
+        return (epoch, major, minor, patch, 1, ())
+    parts = pre_raw.split('.')
+    if any(not part for part in parts):
+        return None
+    pre_key = tuple((0, int(part)) if part.isdigit() else (1, part.lower()) for part in parts)
+    return (epoch, major, minor, patch, 0, pre_key)
 
 
 def parse_framework_release_tag(tag: str) -> str | None:
@@ -103,77 +130,96 @@ def discover_android_release_pointers(
     *,
     checksum_fetcher: Callable[[str, str], str] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Extract latest verified android_carrier and android_runtime pointers from GitHub release records."""
-    android_carrier: dict[str, Any] | None = None
-    android_runtime: dict[str, Any] | None = None
-
-    for rel in releases:
+    """Extract highest-SemVer verified android_carrier and android_runtime pointers from GitHub release records."""
+    ranked_releases: list[tuple[tuple[Any, ...], int, int, str, str, bool, dict[str, dict[str, Any]]]] = []
+    for idx, rel in enumerate(releases):
         if not isinstance(rel, dict) or rel.get('draft'):
             continue
         tag = str(rel.get('tag_name') or '').strip()
         version = parse_android_release_tag(tag)
         if not version:
             continue
-        is_prerelease = bool(rel.get('prerelease'))
+        rel_rank = opl_semver_rank_key(version)
+        if rel_rank is None:
+            continue
+        is_prerelease = bool(rel.get('prerelease')) or ('-' in version)
         assets = {
             str(a.get('name')): a
             for a in (rel.get('assets') or [])
             if isinstance(a, dict) and isinstance(a.get('name'), str)
         }
+        unified_tiebreak = 0 if tag.startswith('v') else -1
+        ranked_releases.append((rel_rank, unified_tiebreak, -idx, tag, version, is_prerelease, assets))
 
-        if android_carrier is None and ANDROID_APK_ASSET in assets:
-            apk_asset = assets[ANDROID_APK_ASSET]
-            apk_sha = _normalize_digest(apk_asset.get('digest'))
-            if apk_sha is None and 'Android-SHA256SUMS.txt' in assets and checksum_fetcher is not None:
-                sums_text = checksum_fetcher(tag, 'Android-SHA256SUMS.txt')
-                for line in sums_text.splitlines():
-                    parts = line.strip().split()
-                    if len(parts) >= 2 and parts[-1].lstrip('*') == ANDROID_APK_ASSET:
-                        apk_sha = _normalize_digest(parts[0])
-                        if apk_sha:
-                            break
-            if apk_sha is not None:
-                android_carrier = {
-                    'display_version': version,
-                    'release_tag': tag,
-                    'apk_asset': ANDROID_APK_ASSET,
-                    'apk_sha256': apk_sha,
-                    'mirror_base_path': f'/app-releases/{tag}',
-                    'prerelease': is_prerelease,
-                }
+    ranked_releases.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
 
-        if android_runtime is None:
-            for asset_name, asset_obj in sorted(assets.items()):
-                match = ANDROID_RUNTIME_ARCHIVE_RE.fullmatch(asset_name)
-                if not match:
-                    continue
-                studio_ver = match.group(1)
-                manifest_name = f'{asset_name}.json'
-                sig_name = f'{manifest_name}.sig'
-                if manifest_name not in assets or sig_name not in assets:
-                    continue
-                archive_sha = _normalize_digest(asset_obj.get('digest'))
-                if archive_sha is None and checksum_fetcher is not None:
-                    try:
-                        manifest_doc = json.loads(checksum_fetcher(tag, manifest_name))
-                        archive_sha = _normalize_digest(manifest_doc.get('archive_sha256'))
-                    except Exception:
-                        archive_sha = None
-                if archive_sha is not None:
-                    android_runtime = {
-                        'studio_version': studio_ver,
-                        'release_tag': tag,
-                        'archive_asset': asset_name,
-                        'archive_sha256': archive_sha,
-                        'manifest_asset': manifest_name,
-                        'signature_asset': sig_name,
-                        'signature_namespace': ANDROID_RUNTIME_SIGNATURE_NAMESPACE,
-                        'mirror_base_path': f'/app-releases/{tag}',
-                        'prerelease': is_prerelease,
-                    }
-                    break
+    android_carrier: dict[str, Any] | None = None
+    for _, _, _, tag, version, is_prerelease, assets in ranked_releases:
+        if ANDROID_APK_ASSET not in assets:
+            continue
+        apk_asset = assets[ANDROID_APK_ASSET]
+        apk_sha = _normalize_digest(apk_asset.get('digest'))
+        if apk_sha is None and 'Android-SHA256SUMS.txt' in assets and checksum_fetcher is not None:
+            sums_text = checksum_fetcher(tag, 'Android-SHA256SUMS.txt')
+            for line in sums_text.splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[-1].lstrip('*') == ANDROID_APK_ASSET:
+                    apk_sha = _normalize_digest(parts[0])
+                    if apk_sha:
+                        break
+        if apk_sha is not None:
+            android_carrier = {
+                'display_version': version,
+                'release_tag': tag,
+                'apk_asset': ANDROID_APK_ASSET,
+                'apk_sha256': apk_sha,
+                'mirror_base_path': f'/app-releases/{tag}',
+                'prerelease': is_prerelease,
+            }
+            break
 
-        if android_carrier is not None and android_runtime is not None:
+    runtime_candidates: list[tuple[tuple[Any, ...], tuple[Any, ...], int, int, str, str, bool, str, dict[str, Any]]] = []
+    for rel_rank, unified_tiebreak, neg_idx, tag, _, is_prerelease, assets in ranked_releases:
+        for asset_name, asset_obj in sorted(assets.items()):
+            match = ANDROID_RUNTIME_ARCHIVE_RE.fullmatch(asset_name)
+            if not match:
+                continue
+            studio_ver = match.group(1)
+            manifest_name = f'{asset_name}.json'
+            sig_name = f'{manifest_name}.sig'
+            if manifest_name not in assets or sig_name not in assets:
+                continue
+            studio_rank = opl_semver_rank_key(studio_ver) or (0, 0, 0, 0, 0, ())
+            rt_prerelease = is_prerelease or ('-' in studio_ver)
+            runtime_candidates.append(
+                (studio_rank, rel_rank, unified_tiebreak, neg_idx, tag, studio_ver, rt_prerelease, asset_name, asset_obj)
+            )
+
+    runtime_candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]), reverse=True)
+
+    android_runtime: dict[str, Any] | None = None
+    for _, _, _, _, tag, studio_ver, rt_prerelease, asset_name, asset_obj in runtime_candidates:
+        manifest_name = f'{asset_name}.json'
+        sig_name = f'{manifest_name}.sig'
+        archive_sha = _normalize_digest(asset_obj.get('digest'))
+        if archive_sha is None and checksum_fetcher is not None:
+            try:
+                manifest_doc = json.loads(checksum_fetcher(tag, manifest_name))
+                archive_sha = _normalize_digest(manifest_doc.get('archive_sha256'))
+            except Exception:
+                archive_sha = None
+        if archive_sha is not None:
+            android_runtime = {
+                'studio_version': studio_ver,
+                'release_tag': tag,
+                'archive_asset': asset_name,
+                'archive_sha256': archive_sha,
+                'manifest_asset': manifest_name,
+                'signature_asset': sig_name,
+                'signature_namespace': ANDROID_RUNTIME_SIGNATURE_NAMESPACE,
+                'mirror_base_path': f'/app-releases/{tag}',
+                'prerelease': rt_prerelease,
+            }
             break
 
     return android_carrier, android_runtime
@@ -214,14 +260,19 @@ def default_live_sources(
     carrier_manifest_asset: str,
 ) -> dict[str, Any]:
     fw_releases = _gh_json(f'repos/{framework_repo}/releases?per_page=15')
-    selected_fw = None
-    for rel in fw_releases:
-        if rel.get('draft') or rel.get('prerelease'):
+    ranked_fw: list[tuple[tuple[Any, ...], int, int, dict[str, Any], str, str]] = []
+    for idx, rel in enumerate(fw_releases if isinstance(fw_releases, list) else []):
+        if not isinstance(rel, dict) or rel.get('draft') or rel.get('prerelease'):
             continue
         tag = str(rel.get('tag_name') or '')
         ver = parse_framework_release_tag(tag)
-        if not ver:
-            continue
+        rank = opl_semver_rank_key(ver) if ver else None
+        if ver and rank is not None:
+            ranked_fw.append((rank, 0 if tag.startswith('v') else -1, -idx, rel, tag, ver))
+    ranked_fw.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+
+    selected_fw = None
+    for _, _, _, rel, tag, ver in ranked_fw:
         tar_name = f'one-person-lab-framework-{ver}.tar.gz'
         sha_name = f'{tar_name}.sha256'
         assets = {a.get('name'): a for a in (rel.get('assets') or [])}

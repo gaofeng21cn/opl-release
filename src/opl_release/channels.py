@@ -292,9 +292,11 @@ def promote_channel(
 
     target_path = root / target_channel / 'manifest.json'
     previous_snapshot_id = None
+    prev_doc: dict[str, Any] | None = None
     if target_path.exists():
         prev = read_json(target_path)
         if isinstance(prev, dict):
+            prev_doc = prev
             previous_snapshot_id = prev.get('snapshot_id')
             if previous_snapshot_id == snapshot_id:
                 return {
@@ -312,6 +314,23 @@ def promote_channel(
     promoted_doc['published_at'] = published_at or _utc_now_iso()
     promoted_doc['promoted_from'] = promoted_from
     promoted_doc.pop('rolled_back_from', None)
+    if target_channel == 'stable':
+        for android_key in ('android_carrier', 'android_runtime'):
+            block = promoted_doc.get(android_key)
+            is_pre = (
+                isinstance(block, dict)
+                and (
+                    block.get('prerelease') is True
+                    or '-' in str(block.get('display_version') or block.get('studio_version') or '')
+                    or '-' in str(block.get('release_tag') or '').removeprefix('android-runtime-').removeprefix('android-')
+                )
+            )
+            if is_pre:
+                prev_block = prev_doc.get(android_key) if isinstance(prev_doc, dict) else None
+                if isinstance(prev_block, dict) and prev_block.get('prerelease') is not True:
+                    promoted_doc[android_key] = prev_block
+                else:
+                    promoted_doc.pop(android_key, None)
     validate_channel_manifest(promoted_doc, expected_channel=target_channel)
     write_json(target_path, promoted_doc)
 
