@@ -71,3 +71,12 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
           echo "Published Canary snapshot ${snap_id}"
+
+      - name: Notify Edge Download Mirror Prewarm
+        if: success()
+        continue-on-error: true
+        uses: gaofeng21cn/opl-release/.github/actions/notify-dl-prewarm@v1
+        with:
+          prewarm_token: ${{ secrets.OPL_DL_PREWARM_TOKEN }}
+          source: opl-release-canary
+          release_tag: canary

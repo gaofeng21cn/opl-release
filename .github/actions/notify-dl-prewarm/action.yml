@@ -1,0 +1,67 @@
+name: Notify Edge Download Mirror Prewarm
+description: Best-effort async debounced prewarm trigger for dl.medopl.com after publishing release or channel artifacts
+
+inputs:
+  prewarm_token:
+    description: Bearer token matching OPL_DL_PREWARM_TOKEN on opl-hub-hk
+    required: false
+    default: ''
+  source:
+    description: Source repository or workflow identifier for prewarm telemetry
+    required: false
+    default: ${{ github.event.repository.name }}
+  release_tag:
+    description: Optional release tag, version, or snapshot identifier
+    required: false
+    default: ${{ github.ref_name }}
+  mirror_host:
+    description: Public download mirror hostname
+    required: false
+    default: dl.medopl.com
+
+runs:
+  using: composite
+  steps:
+    - name: Trigger async edge cache prewarm on dl.medopl.com
+      shell: bash
+      env:
+        OPL_PREWARM_TOKEN: ${{ inputs.prewarm_token }}
+        OPL_PREWARM_SOURCE: ${{ inputs.source }}
+        OPL_PREWARM_TAG: ${{ inputs.release_tag }}
+        OPL_MIRROR_HOST: ${{ inputs.mirror_host }}
+      run: |
+        node - <<'NODE'
+        const token = (process.env.OPL_PREWARM_TOKEN || '').trim();
+        const host = (process.env.OPL_MIRROR_HOST || 'dl.medopl.com').trim();
+        const source = (process.env.OPL_PREWARM_SOURCE || '').trim();
+        const tag = (process.env.OPL_PREWARM_TAG || '').trim();
+        if (!token) {
+          console.log('::notice::OPL_DL_PREWARM_TOKEN not configured; periodic 30m silent prewarm on ' + host + ' remains active.');
+          process.exit(0);
+        }
+        const params = new URLSearchParams({ async: '1' });
+        if (source) params.set('source', source);
+        if (tag) params.set('tag', tag);
+        const endpoint = ['https:', '', host, '_/prewarm'].join('/') + '?' + params.toString();
+        (async () => {
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/json',
+                'User-Agent': 'opl-release-notify-dl-prewarm/1.0',
+              },
+              signal: AbortSignal.timeout(12000),
+            });
+            const text = await res.text();
+            if (res.status === 202 || res.ok) {
+              console.log(`Triggered async edge prewarm on ${host} (HTTP ${res.status}): ${text.trim()}`);
+            } else {
+              console.log(`::warning::Edge prewarm on ${host} returned HTTP ${res.status}; periodic prewarm will reconcile.`);
+            }
+          } catch (err) {
+            console.log(`::warning::Edge prewarm webhook to ${host} failed (${err?.message || err}); periodic prewarm will reconcile.`);
+          }
+        })();
+        NODE

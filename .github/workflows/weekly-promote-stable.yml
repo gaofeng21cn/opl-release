@@ -235,6 +235,15 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
 
+      - name: Notify Edge Download Mirror Prewarm
+        if: ${{ success() && !inputs.dry_run }}
+        continue-on-error: true
+        uses: gaofeng21cn/opl-release/.github/actions/notify-dl-prewarm@v1
+        with:
+          prewarm_token: ${{ secrets.OPL_DL_PREWARM_TOKEN }}
+          source: opl-release-stable
+          release_tag: ${{ needs.select-snapshot.outputs.snapshot_id }}
+
   refresh-first-install-bundle:
     name: Slipstream Weekly First-Install Bundle (New-User Seed Refresh)
     needs: [select-snapshot, promote-stable]
