@@ -14,6 +14,7 @@ MANIFEST_SCHEMA = 'opl_channel_manifest.v1'
 QUALIFICATION_RECEIPT_SCHEMA = 'opl.channel-qualification-receipt.v1'
 SNAPSHOT_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{2,127}$')
 SHA256_RE = re.compile(r'^sha256:[0-9a-f]{64}$')
+HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 VALID_CHANNELS = ('stable', 'canary', 'snapshot')
 REQUIRED_FIELDS = (
     'schema',
@@ -41,6 +42,52 @@ def _utc_now_iso() -> str:
 def manifest_digest(payload: dict[str, Any]) -> str:
     canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
     return 'sha256:' + hashlib.sha256(canonical).hexdigest()
+
+
+def _validate_sha256_or_hex64(value: Any, field_name: str) -> None:
+    if not isinstance(value, str) or not (SHA256_RE.fullmatch(value) or HEX64_RE.fullmatch(value)):
+        raise ReleaseError(f'{field_name} must be a 64-char lowercase sha256 hex digest, got {value!r}')
+
+
+def _validate_non_empty_str(container: dict[str, Any], key: str, prefix: str) -> str:
+    val = container.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise ReleaseError(f'{prefix}.{key} must be a non-empty string, got {val!r}')
+    return val
+
+
+def _validate_optional_android_blocks(payload: dict[str, Any]) -> None:
+    if 'android_carrier' in payload and payload['android_carrier'] is not None:
+        carrier = payload['android_carrier']
+        if not isinstance(carrier, dict):
+            raise ReleaseError('android_carrier must be an object when present')
+        for key in ('display_version', 'release_tag', 'apk_asset', 'mirror_base_path'):
+            _validate_non_empty_str(carrier, key, 'android_carrier')
+        if not str(carrier['mirror_base_path']).startswith('/'):
+            raise ReleaseError('android_carrier.mirror_base_path must start with "/"')
+        _validate_sha256_or_hex64(carrier.get('apk_sha256'), 'android_carrier.apk_sha256')
+        if 'prerelease' in carrier and not isinstance(carrier['prerelease'], bool):
+            raise ReleaseError('android_carrier.prerelease must be a boolean when present')
+
+    if 'android_runtime' in payload and payload['android_runtime'] is not None:
+        runtime = payload['android_runtime']
+        if not isinstance(runtime, dict):
+            raise ReleaseError('android_runtime must be an object when present')
+        for key in (
+            'studio_version',
+            'release_tag',
+            'archive_asset',
+            'manifest_asset',
+            'signature_asset',
+            'signature_namespace',
+            'mirror_base_path',
+        ):
+            _validate_non_empty_str(runtime, key, 'android_runtime')
+        if not str(runtime['mirror_base_path']).startswith('/'):
+            raise ReleaseError('android_runtime.mirror_base_path must start with "/"')
+        _validate_sha256_or_hex64(runtime.get('archive_sha256'), 'android_runtime.archive_sha256')
+        if 'prerelease' in runtime and not isinstance(runtime['prerelease'], bool):
+            raise ReleaseError('android_runtime.prerelease must be a boolean when present')
 
 
 def validate_channel_manifest(payload: Any, *, expected_channel: str | None = None) -> dict[str, Any]:
@@ -77,6 +124,7 @@ def validate_channel_manifest(payload: Any, *, expected_channel: str | None = No
     engines = payload.get('runtime_engines')
     if not isinstance(engines, dict) or 'codex_cli' not in engines or 'agy_cli' not in engines:
         raise ReleaseError('runtime_engines must declare both codex_cli and agy_cli')
+    _validate_optional_android_blocks(payload)
     return payload
 
 

@@ -14,6 +14,10 @@ from typing import Any, Callable
 from .channels import promote_channel, publish_channel_snapshot, validate_channel_manifest
 from .common import ReleaseError, read_json
 
+ANDROID_APK_ASSET = 'OnePersonLab-Android-arm64.apk'
+ANDROID_RUNTIME_ARCHIVE_RE = re.compile(r'^opl-studio-android-(.+)-linux-arm64\.tar\.zst$')
+ANDROID_RUNTIME_SIGNATURE_NAMESPACE = 'opl-studio-android-runtime-v1'
+
 
 def _gh_json(endpoint: str) -> Any:
     res = subprocess.run(
@@ -40,6 +44,19 @@ def _gh_release_asset_json(repo: str, tag: str, asset_name: str) -> Any:
         return read_json(Path(td) / asset_name)
 
 
+def _gh_release_asset_text(repo: str, tag: str, asset_name: str) -> str:
+    with tempfile.TemporaryDirectory(prefix='opl-asm-txt-') as td:
+        res = subprocess.run(
+            ['gh', 'release', 'download', tag, '--repo', repo, '--pattern', asset_name, '--dir', td, '--clobber'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            raise ReleaseError(f'Failed to download {asset_name} from {repo}@{tag}: {res.stderr.strip()}')
+        return (Path(td) / asset_name).read_text(encoding='utf-8')
+
+
 def _resolve_tag_commit(repo: str, tag: str) -> str:
     ref = _gh_json(f'repos/{repo}/git/ref/tags/{tag}')
     obj = ref.get('object') or {}
@@ -53,6 +70,7 @@ def _resolve_tag_commit(repo: str, tag: str) -> str:
 
 
 _FRAMEWORK_TAG_RE = re.compile(r'^(?:framework-)?v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$')
+_ANDROID_TAG_RE = re.compile(r'^(?:android-)?v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$')
 
 
 def parse_framework_release_tag(tag: str) -> str | None:
@@ -61,6 +79,104 @@ def parse_framework_release_tag(tag: str) -> str | None:
         return None
     match = _FRAMEWORK_TAG_RE.fullmatch(tag.strip())
     return match.group(1) if match else None
+
+
+def parse_android_release_tag(tag: str) -> str | None:
+    """Extract SemVer string from android-vX.Y.Z(-prerelease) or unified vX.Y.Z release tags."""
+    if not isinstance(tag, str):
+        return None
+    match = _ANDROID_TAG_RE.fullmatch(tag.strip())
+    return match.group(1) if match else None
+
+
+def _normalize_digest(raw_digest: Any) -> str | None:
+    if not isinstance(raw_digest, str):
+        return None
+    hex_part = raw_digest.strip().lower().removeprefix('sha256:')
+    if len(hex_part) == 64 and all(ch in '0123456789abcdef' for ch in hex_part):
+        return f'sha256:{hex_part}'
+    return None
+
+
+def discover_android_release_pointers(
+    releases: list[dict[str, Any]],
+    *,
+    checksum_fetcher: Callable[[str, str], str] | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Extract latest verified android_carrier and android_runtime pointers from GitHub release records."""
+    android_carrier: dict[str, Any] | None = None
+    android_runtime: dict[str, Any] | None = None
+
+    for rel in releases:
+        if not isinstance(rel, dict) or rel.get('draft'):
+            continue
+        tag = str(rel.get('tag_name') or '').strip()
+        version = parse_android_release_tag(tag)
+        if not version:
+            continue
+        is_prerelease = bool(rel.get('prerelease'))
+        assets = {
+            str(a.get('name')): a
+            for a in (rel.get('assets') or [])
+            if isinstance(a, dict) and isinstance(a.get('name'), str)
+        }
+
+        if android_carrier is None and ANDROID_APK_ASSET in assets:
+            apk_asset = assets[ANDROID_APK_ASSET]
+            apk_sha = _normalize_digest(apk_asset.get('digest'))
+            if apk_sha is None and 'Android-SHA256SUMS.txt' in assets and checksum_fetcher is not None:
+                sums_text = checksum_fetcher(tag, 'Android-SHA256SUMS.txt')
+                for line in sums_text.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and parts[-1].lstrip('*') == ANDROID_APK_ASSET:
+                        apk_sha = _normalize_digest(parts[0])
+                        if apk_sha:
+                            break
+            if apk_sha is not None:
+                android_carrier = {
+                    'display_version': version,
+                    'release_tag': tag,
+                    'apk_asset': ANDROID_APK_ASSET,
+                    'apk_sha256': apk_sha,
+                    'mirror_base_path': f'/app-releases/{tag}',
+                    'prerelease': is_prerelease,
+                }
+
+        if android_runtime is None:
+            for asset_name, asset_obj in sorted(assets.items()):
+                match = ANDROID_RUNTIME_ARCHIVE_RE.fullmatch(asset_name)
+                if not match:
+                    continue
+                studio_ver = match.group(1)
+                manifest_name = f'{asset_name}.json'
+                sig_name = f'{manifest_name}.sig'
+                if manifest_name not in assets or sig_name not in assets:
+                    continue
+                archive_sha = _normalize_digest(asset_obj.get('digest'))
+                if archive_sha is None and checksum_fetcher is not None:
+                    try:
+                        manifest_doc = json.loads(checksum_fetcher(tag, manifest_name))
+                        archive_sha = _normalize_digest(manifest_doc.get('archive_sha256'))
+                    except Exception:
+                        archive_sha = None
+                if archive_sha is not None:
+                    android_runtime = {
+                        'studio_version': studio_ver,
+                        'release_tag': tag,
+                        'archive_asset': asset_name,
+                        'archive_sha256': archive_sha,
+                        'manifest_asset': manifest_name,
+                        'signature_asset': sig_name,
+                        'signature_namespace': ANDROID_RUNTIME_SIGNATURE_NAMESPACE,
+                        'mirror_base_path': f'/app-releases/{tag}',
+                        'prerelease': is_prerelease,
+                    }
+                    break
+
+        if android_carrier is not None and android_runtime is not None:
+            break
+
+    return android_carrier, android_runtime
 
 
 def compute_official_profile_digest(cat_doc: dict[str, Any]) -> str:
@@ -163,6 +279,12 @@ def default_live_sources(
     carrier_tag = str(latest_carrier['tag_name'])
     carrier_cm = _gh_release_asset_json(carrier_repo, carrier_tag, carrier_manifest_asset)
 
+    carrier_releases = _gh_json(f'repos/{carrier_repo}/releases?per_page=20')
+    android_carrier, android_runtime = discover_android_release_pointers(
+        carrier_releases if isinstance(carrier_releases, list) else [],
+        checksum_fetcher=lambda r_tag, a_name: _gh_release_asset_text(carrier_repo, r_tag, a_name),
+    )
+
     cat_head = _gh_json(f'repos/{catalog_repo}/commits/main')
     cat_sha = str(cat_head['sha'])
     cat_tree = _gh_json(f'repos/{catalog_repo}/contents/catalog-index.json?ref={cat_sha}')
@@ -174,7 +296,7 @@ def default_live_sources(
     cat_doc = json.loads(cat_bytes.decode('utf-8'))
     profile_digest = compute_official_profile_digest(cat_doc)
 
-    return {
+    result: dict[str, Any] = {
         'framework': selected_fw,
         'dsh_composition_id': composition_id,
         'app_tag': carrier_tag,
@@ -182,6 +304,11 @@ def default_live_sources(
         'catalog_commit': cat_sha,
         'official_profile_digest': profile_digest,
     }
+    if android_carrier is not None:
+        result['android_carrier'] = android_carrier
+    if android_runtime is not None:
+        result['android_runtime'] = android_runtime
+    return result
 
 
 def assemble_canary_snapshot(
@@ -230,7 +357,7 @@ def assemble_canary_snapshot(
     pub_iso = published_at or now_dt.strftime('%Y-%m-%dT%H:%M:%SZ')
     snap_id = snapshot_id or f"{now_dt.strftime('%Y-%m-%dT%H-%M-%SZ')}-fw{fw['version']}-{live['catalog_commit'][:7]}"
 
-    candidate = {
+    candidate: dict[str, Any] = {
         'schema': 'opl_channel_manifest.v1',
         'channel': 'snapshot',
         'snapshot_id': snap_id,
@@ -267,6 +394,10 @@ def assemble_canary_snapshot(
             'official_profile_digest': live['official_profile_digest'],
         },
     }
+    if live.get('android_carrier') is not None:
+        candidate['android_carrier'] = live['android_carrier']
+    if live.get('android_runtime') is not None:
+        candidate['android_runtime'] = live['android_runtime']
     validate_channel_manifest(candidate, expected_channel='snapshot')
 
     if canary_path.exists() and not force:
@@ -277,6 +408,8 @@ def assemble_canary_snapshot(
             and (cur.get('dsh_plugins') or {}).get('composition_id') == candidate['dsh_plugins']['composition_id']
             and (cur.get('desktop_carrier') or {}).get('standard_release_tag') == candidate['desktop_carrier']['standard_release_tag']
             and (cur.get('desktop_carrier') or {}).get('shell_fingerprint') == candidate['desktop_carrier']['shell_fingerprint']
+            and (cur.get('android_carrier') or None) == candidate.get('android_carrier')
+            and (cur.get('android_runtime') or None) == candidate.get('android_runtime')
             and (cur.get('runtime_engines') or {}) == candidate['runtime_engines']
             and (cur.get('catalog_snapshot') or {}).get('official_profile_digest')
             == candidate['catalog_snapshot']['official_profile_digest']
