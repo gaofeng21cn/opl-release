@@ -366,7 +366,7 @@ class ChannelManifestTests(unittest.TestCase):
         self.assertNotEqual(d1, compute_official_profile_digest(mutated_public))
 
     def test_parse_framework_release_tag_accepts_standard_and_legacy_semver(self) -> None:
-        from opl_release.assemble_snapshot import parse_framework_release_tag
+        from opl_release.assemble_snapshot import opl_semver_rank_key, parse_framework_release_tag
 
         self.assertEqual(parse_framework_release_tag('v0.4.0'), '0.4.0')
         self.assertEqual(parse_framework_release_tag('v1.0.0'), '1.0.0')
@@ -374,6 +374,131 @@ class ChannelManifestTests(unittest.TestCase):
         self.assertIsNone(parse_framework_release_tag('v1-final'))
         self.assertIsNone(parse_framework_release_tag('v01.2.3'))
         self.assertIsNone(parse_framework_release_tag('other-v1.0.0'))
+
+        r_102 = opl_semver_rank_key('v1.0.2')
+        r_beta10 = opl_semver_rank_key('android-v1.0.1-beta.10')
+        r_beta2 = opl_semver_rank_key('android-v1.0.1-beta.2')
+        r_cal = opl_semver_rank_key('v26.12.5')
+        r_050 = opl_semver_rank_key('0.5.0')
+        assert r_102 and r_beta10 and r_beta2 and r_cal and r_050
+        self.assertGreater(r_102, r_beta10)
+        self.assertGreater(r_beta10, r_beta2)
+        self.assertGreater(r_beta2, r_cal)
+        self.assertGreater(r_102, r_050)
+
+    def test_discover_android_pointers_ranks_epoch1_unified_above_out_of_order_betas_and_isolates_stable_promotion(self) -> None:
+        from opl_release.assemble_snapshot import discover_android_release_pointers
+
+        releases = [
+            {
+                'tag_name': 'v26.12.5',
+                'draft': False,
+                'prerelease': False,
+                'assets': [
+                    {'name': 'OnePersonLab-Android-arm64.apk', 'digest': 'sha256:' + '1' * 64},
+                ],
+            },
+            {
+                'tag_name': 'android-v1.0.1-beta.2',
+                'draft': False,
+                'prerelease': True,
+                'assets': [
+                    {'name': 'OnePersonLab-Android-arm64.apk', 'digest': 'sha256:' + '2' * 64},
+                    {'name': 'opl-studio-android-0.1.22-linux-arm64.tar.zst', 'digest': 'sha256:' + '3' * 64},
+                    {'name': 'opl-studio-android-0.1.22-linux-arm64.tar.zst.json'},
+                    {'name': 'opl-studio-android-0.1.22-linux-arm64.tar.zst.json.sig'},
+                ],
+            },
+            {
+                'tag_name': 'v1.0.2',
+                'draft': False,
+                'prerelease': False,
+                'assets': [
+                    {'name': 'OnePersonLab-Android-arm64.apk', 'digest': 'sha256:' + 'a' * 64},
+                    {'name': 'opl-studio-android-1.0.2-linux-arm64.tar.zst', 'digest': 'sha256:' + 'b' * 64},
+                    {'name': 'opl-studio-android-1.0.2-linux-arm64.tar.zst.json'},
+                    {'name': 'opl-studio-android-1.0.2-linux-arm64.tar.zst.json.sig'},
+                ],
+            },
+        ]
+        carrier, runtime = discover_android_release_pointers(releases)
+        assert carrier is not None and runtime is not None
+        self.assertEqual(carrier['release_tag'], 'v1.0.2')
+        self.assertEqual(carrier['display_version'], '1.0.2')
+        self.assertFalse(carrier['prerelease'])
+        self.assertEqual(runtime['release_tag'], 'v1.0.2')
+        self.assertEqual(runtime['studio_version'], '1.0.2')
+        self.assertFalse(runtime['prerelease'])
+
+        with tempfile.TemporaryDirectory() as td:
+            channels_dir = Path(td) / 'channels'
+            s_beta = _sample_manifest('2026-12-09T07-00-00Z-beta')
+            s_beta['android_carrier'] = {
+                'display_version': '1.0.1-beta.6',
+                'release_tag': 'android-v1.0.1-beta.6',
+                'apk_asset': 'OnePersonLab-Android-arm64.apk',
+                'apk_sha256': 'sha256:' + 'c' * 64,
+                'mirror_base_path': '/app-releases/android-v1.0.1-beta.6',
+                'prerelease': True,
+            }
+            s_beta['android_runtime'] = {
+                'studio_version': '0.1.22-beta.1',
+                'release_tag': 'android-v1.0.1-beta.6',
+                'archive_asset': 'opl-studio-android-0.1.22-beta.1-linux-arm64.tar.zst',
+                'archive_sha256': 'sha256:' + 'd' * 64,
+                'manifest_asset': 'opl-studio-android-0.1.22-beta.1-linux-arm64.tar.zst.json',
+                'signature_asset': 'opl-studio-android-0.1.22-beta.1-linux-arm64.tar.zst.json.sig',
+                'signature_namespace': 'opl-studio-android-runtime-v1',
+                'mirror_base_path': '/app-releases/android-v1.0.1-beta.6',
+                'prerelease': True,
+            }
+            publish_channel_snapshot(channels_dir, s_beta, update_canary=True)
+            self.assertIn('android_carrier', read_json(channels_dir / 'canary' / 'manifest.json'))
+            promote_channel(channels_dir, target_channel='stable', published_at='2026-12-09T07:05:00Z')
+            stable_after_beta = read_json(channels_dir / 'stable' / 'manifest.json')
+            self.assertNotIn('android_carrier', stable_after_beta)
+            self.assertNotIn('android_runtime', stable_after_beta)
+
+            s_ga = _sample_manifest('2026-12-09T08-00-00Z-ga102')
+            s_ga['android_carrier'] = carrier
+            s_ga['android_runtime'] = runtime
+            publish_channel_snapshot(channels_dir, s_ga, update_canary=True)
+            promote_channel(channels_dir, target_channel='stable', published_at='2026-12-09T08:05:00Z')
+            stable_ga = read_json(channels_dir / 'stable' / 'manifest.json')
+            self.assertEqual(stable_ga['android_carrier']['display_version'], '1.0.2')
+            self.assertEqual(stable_ga['android_runtime']['studio_version'], '1.0.2')
+
+            s_next_beta = _sample_manifest('2026-12-09T09-00-00Z-beta103')
+            s_next_beta['android_carrier'] = {
+                **s_beta['android_carrier'],
+                'display_version': '1.0.3-beta.1',
+                'release_tag': 'android-v1.0.3-beta.1',
+            }
+            s_next_beta['android_runtime'] = {
+                **s_beta['android_runtime'],
+                'studio_version': '1.0.3-beta.1',
+                'release_tag': 'android-v1.0.3-beta.1',
+            }
+            publish_channel_snapshot(channels_dir, s_next_beta, update_canary=True)
+            receipt_next = build_channel_qualification_receipt(
+                channels_dir,
+                snapshot_id='2026-12-09T09-00-00Z-beta103',
+                clean_vm_install_login='passed',
+                ui_all_pages_walkthrough='passed',
+                ux_cognitive_review='optional',
+            )
+            promote_channel(
+                channels_dir,
+                target_channel='stable',
+                qualification_receipt=receipt_next,
+                require_qualification=True,
+                published_at='2026-12-09T09:05:00Z',
+            )
+            canary_after = read_json(channels_dir / 'canary' / 'manifest.json')
+            stable_after = read_json(channels_dir / 'stable' / 'manifest.json')
+            self.assertEqual(canary_after['android_carrier']['display_version'], '1.0.3-beta.1')
+            self.assertEqual(stable_after['android_carrier']['display_version'], '1.0.2')
+            self.assertEqual(stable_after['android_runtime']['studio_version'], '1.0.2')
 
 
 if __name__ == '__main__':
