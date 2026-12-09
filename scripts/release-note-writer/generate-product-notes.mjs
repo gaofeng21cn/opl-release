@@ -69,19 +69,74 @@ function gitLines(repoDir, args) {
   }
 }
 
+const PRERELEASE_STAGE_RANK = {
+  alpha: 1,
+  beta: 2,
+  pre: 3,
+  rc: 4,
+}
+
+export function parseOrderedReleaseTag(tag, { prefix = 'v' } = {}) {
+  if (typeof tag !== 'string' || !tag.startsWith(prefix)) return null
+  const rest = tag.slice(prefix.length)
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([a-zA-Z]+)(?:[._-]?(\d+))?)?$/.exec(rest)
+  if (!m) return null
+  const stage = m[4] ? m[4].toLowerCase() : ''
+  if (stage && !(stage in PRERELEASE_STAGE_RANK)) return null
+  return {
+    tag,
+    isPrerelease: Boolean(stage),
+    orderTuple: [
+      Number(m[1]),
+      Number(m[2]),
+      Number(m[3]),
+      stage ? 0 : 1,
+      stage ? PRERELEASE_STAGE_RANK[stage] : 0,
+      m[5] ? Number(m[5]) : 0,
+    ],
+  }
+}
+
+export function compareOrderTuples(a, b) {
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i += 1) {
+    const av = a[i] ?? 0
+    const bv = b[i] ?? 0
+    if (av !== bv) return av - bv
+  }
+  return 0
+}
+
 export function resolvePreviousReleaseTag(repoDir, currentTag, explicitPrevious = '') {
   if (explicitPrevious && explicitPrevious !== currentTag) return explicitPrevious
   const { prefix, suffix } = inferTagAffixes(currentTag)
-  const currentParsed = parseSemverTag(currentTag, { prefix, suffix })
-  if (!currentParsed) return ''
-
   const rawTags = gitLines(repoDir, ['tag', '-l'])
-  const candidates = rawTags
+
+  const currentParsed = parseSemverTag(currentTag, { prefix, suffix })
+  if (currentParsed && !suffix) {
+    const stableCandidates = rawTags
+      .map((t) => parseSemverTag(t, { prefix, suffix: '' }))
+      .filter((item) => item && compareTuples(item.tuple, currentParsed.tuple) < 0)
+      .sort((a, b) => compareTuples(b.tuple, a.tuple))
+    if (stableCandidates.length > 0) return stableCandidates[0].tag
+  }
+
+  const orderedCurrent = parseOrderedReleaseTag(currentTag, { prefix })
+  if (orderedCurrent) {
+    const orderedCandidates = rawTags
+      .map((t) => parseOrderedReleaseTag(t, { prefix }))
+      .filter((item) => item && compareOrderTuples(item.orderTuple, orderedCurrent.orderTuple) < 0)
+      .sort((a, b) => compareOrderTuples(b.orderTuple, a.orderTuple))
+    if (orderedCandidates.length > 0) return orderedCandidates[0].tag
+  }
+
+  if (!currentParsed) return ''
+  const fallbackCandidates = rawTags
     .map((t) => parseSemverTag(t, { prefix, suffix }))
     .filter((item) => item && compareTuples(item.tuple, currentParsed.tuple) < 0)
     .sort((a, b) => compareTuples(b.tuple, a.tuple))
 
-  return candidates[0]?.tag ?? ''
+  return fallbackCandidates[0]?.tag ?? ''
 }
 
 export function isNoiseCommit(subject) {
@@ -287,6 +342,21 @@ export function renderDistributionFooter({
         `- **云端多架构镜像**：\`ghcr.io/${repository}:${version}\`（已通过 Clean-Host 本地运行时验收与构建溯源签名）。`,
         `- **Linux 独立部署包**：提供 \`opl-cloud-linux-amd64.tar.gz\` 与 \`opl-cloud-linux-arm64.tar.gz\`，安装或升级前请先核对 \`SHA256SUMS\`。`,
       )
+      break
+    }
+    case 'android-apk': {
+      const asset = dmgName || 'app-base-release.apk'
+      if (repository.endsWith('/opl-link')) {
+        lines.push(
+          `- **Android 应用内无感升级（推荐已安装用户）**：旧版独立仓（\`v0.4.0-beta.*\`）与统一仓用户均可直接在 **${productName}** 设置页点击“检查更新”完成平滑热升级，自动继承已有登录态并清理旧版缓存。`,
+          `- **Android 安装包下载**：请从下方 Assets（或 \`dl.medopl.com\` 高速镜像通道）下载签名安装包 \`${asset}\`，安装前可对照 \`SHA256SUMS.txt\` 核验 SHA-256 摘要。`,
+          `- **Cloud Web 与 iOS / iPadOS**：网页端直接访问 [\`https://link.medopl.com\`](https://link.medopl.com) 即可使用同构工作台；iOS / iPadOS 端通过 TestFlight / App Store 分发通道同步更新。`,
+        )
+      } else {
+        lines.push(
+          `- **Android 安装包下载**：请从下方 Assets 下载签名安装包 \`${asset}\`，并在安装或升级前对照 \`SHA256SUMS.txt\` 核验 SHA-256 摘要。`,
+        )
+      }
       break
     }
     default: {

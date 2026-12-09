@@ -97,3 +97,39 @@ test('Copilot uses an isolated directory, denied tools and only its own provider
   for (const arg of ['--deny-tool=shell', '--deny-tool=write', '--deny-tool=url', '--disable-builtin-mcps', '--no-custom-instructions']) assert.ok(result.args.includes(arg))
   await assert.rejects(access(result.cwd))
 })
+
+test('generate-product-notes resolves prerelease tags and renders android-apk distribution footer', async (t) => {
+  const { execFileSync } = await import('node:child_process')
+  const {
+    renderDistributionFooter,
+    resolvePreviousReleaseTag,
+  } = await import('../scripts/release-note-writer/generate-product-notes.mjs')
+
+  const repo = await mkdtemp(join(tmpdir(), 'opl-product-notes-tags-'))
+  t.after(() => rm(repo, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q'], { cwd: repo })
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo })
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo })
+  for (const tag of ['v0.2.5', 'v0.5.0-beta.1', 'v0.5.0-beta.2']) {
+    await writeFile(join(repo, 'VERSION'), tag)
+    execFileSync('git', ['add', 'VERSION'], { cwd: repo })
+    execFileSync('git', ['commit', '-q', '-m', `feat: ${tag}`], { cwd: repo })
+    execFileSync('git', ['tag', tag], { cwd: repo })
+  }
+
+  assert.equal(resolvePreviousReleaseTag(repo, 'v0.5.0-beta.2'), 'v0.5.0-beta.1')
+  assert.equal(resolvePreviousReleaseTag(repo, 'v0.5.0-beta.1'), 'v0.2.5')
+  assert.equal(resolvePreviousReleaseTag(repo, 'v0.5.0'), 'v0.2.5')
+
+  const footer = renderDistributionFooter({
+    profile: 'android-apk',
+    productName: 'OPL Link',
+    version: '0.5.0',
+    tag: 'v0.5.0-beta.2',
+    repository: 'gaofeng21cn/opl-link',
+    dmgName: 'app-base-release.apk',
+  })
+  assert.match(footer, /app-base-release\.apk/)
+  assert.match(footer, /https:\/\/link\.medopl\.com/)
+  assert.match(footer, /SHA256SUMS\.txt/)
+})
