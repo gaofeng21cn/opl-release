@@ -210,6 +210,54 @@ def validate_channel_qualification_receipt(
     return receipt
 
 
+def match_carrier_qualification_attestation(attestation: Any, snapshot_doc: dict[str, Any]) -> dict[str, str] | None:
+    if not isinstance(attestation, dict):
+        return None
+    if attestation.get('schema') != 'opl_app_release_attestation.v1' or attestation.get('status') != 'passed':
+        return None
+    qual = attestation.get('clean_vm_ui_qualification')
+    if not isinstance(qual, dict):
+        return None
+    if (
+        qual.get('status') != 'passed'
+        or qual.get('clean_vm_install_login') != 'passed'
+        or qual.get('ui_all_pages_walkthrough') != 'passed'
+    ):
+        return None
+    surface_count = qual.get('surface_count')
+    violation_count = qual.get('violation_count')
+    screenshot_count = qual.get('screenshot_count')
+    if (
+        not isinstance(surface_count, int) or isinstance(surface_count, bool) or surface_count < 7
+        or not isinstance(violation_count, int) or isinstance(violation_count, bool) or violation_count != 0
+        or not isinstance(screenshot_count, int) or isinstance(screenshot_count, bool) or screenshot_count < 7
+    ):
+        return None
+
+    carrier = snapshot_doc.get('desktop_carrier') if isinstance(snapshot_doc.get('desktop_carrier'), dict) else {}
+    base = snapshot_doc.get('opl_base') if isinstance(snapshot_doc.get('opl_base'), dict) else {}
+    engines = snapshot_doc.get('runtime_engines') if isinstance(snapshot_doc.get('runtime_engines'), dict) else {}
+    codex = engines.get('codex_cli') if isinstance(engines.get('codex_cli'), dict) else {}
+    plugins = snapshot_doc.get('dsh_plugins') if isinstance(snapshot_doc.get('dsh_plugins'), dict) else {}
+
+    expected_pairs = (
+        ('shell_fingerprint', carrier.get('shell_fingerprint')),
+        ('framework_sha', base.get('commit')),
+        ('codex_version', codex.get('version')),
+        ('dsh_composition_id', plugins.get('composition_id')),
+    )
+    for key, expected in expected_pairs:
+        actual = qual.get(key)
+        if not isinstance(actual, str) or not actual or actual != expected:
+            return None
+
+    run_url = qual.get('run_url')
+    ui_atlas_ref = qual.get('ui_atlas_ref')
+    if not isinstance(run_url, str) or not run_url.strip() or not isinstance(ui_atlas_ref, str) or not ui_atlas_ref.strip():
+        return None
+    return {'run_url': run_url, 'ui_atlas_ref': ui_atlas_ref}
+
+
 def publish_channel_snapshot(
     channels_dir: Path | str,
     manifest_payload: dict[str, Any],
