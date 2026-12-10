@@ -82,6 +82,7 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
 
         weekly_wf = (ROOT / '.github/workflows/weekly-promote-stable.yml').read_text(encoding='utf-8')
         self.assertIn('targets=qualify-snapshot', weekly_wf)
+        self.assertNotIn('--jq --arg', weekly_wf)
         self.assertNotIn('opl-cert-mac-tart', weekly_wf)
         assemble_wf = (ROOT / '.github/workflows/assemble-canary-snapshot.yml').read_text(encoding='utf-8')
         self.assertIn('assemble-canary-snapshot', assemble_wf)

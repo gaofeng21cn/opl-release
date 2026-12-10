@@ -131,8 +131,8 @@ jobs:
           for _ in {1..30}; do
             sleep 5
             child_run_id="$(gh api "repos/${APP_REPO}/actions/workflows/release-stable.yml/runs?event=workflow_dispatch&per_page=15" \
-              --jq --arg since "$start_iso" --arg token "$CORRELATION_TOKEN" \
-              '[.workflow_runs[] | select(.created_at >= $since and (((.display_title // .name) | contains($token)) and ((.display_title // .name) | contains("targets:qualify-snapshot"))))][0].id // empty')"
+              | jq -r --arg since "$start_iso" --arg token "$CORRELATION_TOKEN" \
+                '[.workflow_runs[] | select(.created_at >= $since and (((.display_title // .name) | contains($token)) and ((.display_title // .name) | contains("targets:qualify-snapshot"))))][0].id // empty')"
             if [ -n "$child_run_id" ]; then break; fi
           done
           [ -n "$child_run_id" ] || { echo "::error::Timed out waiting for qualify-snapshot run (${CORRELATION_TOKEN}) on ${APP_REPO}"; exit 1; }
@@ -249,7 +249,8 @@ jobs:
     needs: [select-snapshot, promote-stable]
     if: >-
       !inputs.dry_run
-      && ((needs.promote-stable.result == 'success' && vars.ENABLE_WEEKLY_INSTALLER_REFRESH == 'true')
+      && needs.promote-stable.result == 'success'
+      && ((github.event_name == 'schedule' && vars.ENABLE_WEEKLY_INSTALLER_REFRESH == 'true')
         || inputs.refresh_installers)
     runs-on: ubuntu-latest
     permissions:
