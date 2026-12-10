@@ -7,6 +7,7 @@ import unittest
 
 from opl_release.channels import (
     build_channel_qualification_receipt,
+    match_carrier_qualification_attestation,
     promote_channel,
     publish_channel_snapshot,
     rollback_channel,
@@ -499,6 +500,52 @@ class ChannelManifestTests(unittest.TestCase):
             self.assertEqual(canary_after['android_carrier']['display_version'], '1.0.3-beta.1')
             self.assertEqual(stable_after['android_carrier']['display_version'], '1.0.2')
             self.assertEqual(stable_after['android_runtime']['studio_version'], '1.0.2')
+
+    def test_match_carrier_qualification_attestation_requires_exact_four_fingerprint_cohort(self):
+        snap = _sample_manifest('2026-12-10T04-00-00Z-s1')
+        snap['desktop_carrier']['shell_fingerprint'] = 'sha256:' + ('a' * 64)
+        snap['opl_base']['commit'] = '78494d5b30ac63cbdb645c0556ce89db08fedf2f'
+        snap['dsh_plugins']['composition_id'] = 'opl-host-core-0.1.43+opl-studio-client-0.1.53'
+        snap['runtime_engines']['codex_cli']['version'] = '0.174.0'
+
+        base_attestation = {
+            'schema': 'opl_app_release_attestation.v1',
+            'status': 'passed',
+            'clean_vm_ui_qualification': {
+                'schema': 'opl_clean_vm_ui_qualification_summary.v1',
+                'status': 'passed',
+                'clean_vm_install_login': 'passed',
+                'ui_all_pages_walkthrough': 'passed',
+                'surface_count': 7,
+                'violation_count': 0,
+                'screenshot_count': 7,
+                'shell_fingerprint': 'sha256:' + ('a' * 64),
+                'framework_sha': '78494d5b30ac63cbdb645c0556ce89db08fedf2f',
+                'codex_version': '0.174.0',
+                'dsh_composition_id': 'opl-host-core-0.1.43+opl-studio-client-0.1.53',
+                'run_url': 'https://github.com/gaofeng21cn/one-person-lab-app/actions/runs/999',
+                'ui_atlas_ref': 'opl-standard-vm-smoke-999',
+            },
+        }
+        self.assertEqual(
+            match_carrier_qualification_attestation(base_attestation, snap),
+            {
+                'run_url': 'https://github.com/gaofeng21cn/one-person-lab-app/actions/runs/999',
+                'ui_atlas_ref': 'opl-standard-vm-smoke-999',
+            },
+        )
+
+        for field, bad_val in (
+            ('shell_fingerprint', 'sha256:' + ('b' * 64)),
+            ('framework_sha', 'deadbeef'),
+            ('codex_version', '0.175.0'),
+            ('dsh_composition_id', 'opl-host-core-0.1.44+opl-studio-client-0.1.53'),
+            ('violation_count', 1),
+            ('surface_count', 6),
+        ):
+            mutated = json.loads(json.dumps(base_attestation))
+            mutated['clean_vm_ui_qualification'][field] = bad_val
+            self.assertIsNone(match_carrier_qualification_attestation(mutated, snap), f'Expected mismatch for {field}')
 
 
 if __name__ == '__main__':

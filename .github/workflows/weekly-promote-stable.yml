@@ -118,6 +118,54 @@ jobs:
           PYTHONPATH: src
         run: |
           set -euo pipefail
+          mkdir -p qual-download
+          carrier_tag="$(python3 -B -c "import os; from opl_release.common import read_json; print((read_json('channels/snapshots/' + os.environ['SNAPSHOT_ID'] + '.json').get('desktop_carrier') or {}).get('standard_release_tag') or '')")"
+          if [ -n "$carrier_tag" ]; then
+            rm -f "$RUNNER_TEMP/carrier-attestation.json"
+            gh release download "$carrier_tag" --repo "$APP_REPO" \
+              --pattern opl-release-attestation.json \
+              --output "$RUNNER_TEMP/carrier-attestation.json" --clobber 2>/dev/null || true
+            if [ -f "$RUNNER_TEMP/carrier-attestation.json" ]; then
+              reused_json="$RUNNER_TEMP/reused-qualification.json"
+              if python3 -B - <<'PY' "$RUNNER_TEMP/carrier-attestation.json" "$reused_json"
+          import os, sys
+          from opl_release.channels import match_carrier_qualification_attestation
+          from opl_release.common import read_json, write_json
+          snap = read_json(f"channels/snapshots/{os.environ['SNAPSHOT_ID']}.json")
+          att = read_json(sys.argv[1])
+          matched = match_carrier_qualification_attestation(att, snap)
+          if not matched:
+              raise SystemExit(1)
+          write_json(sys.argv[2], matched)
+          PY
+              then
+                reused_run_url="$(jq -er .run_url "$reused_json")"
+                reused_atlas_ref="$(jq -er .ui_atlas_ref "$reused_json")"
+                python3 -B -m opl_release emit-channel-qualification \
+                  --channels-dir channels \
+                  --snapshot-id "$SNAPSHOT_ID" \
+                  --clean-vm-install-login passed \
+                  --ui-all-pages-walkthrough passed \
+                  --ux-cognitive-review optional \
+                  --run-url "$reused_run_url" \
+                  --ui-atlas-ref "$reused_atlas_ref" \
+                  --output qual-download/qualification-receipt.json
+                python3 -B - <<'PY'
+          import os
+          from opl_release.channels import validate_channel_qualification_receipt
+          from opl_release.common import read_json
+          validate_channel_qualification_receipt(
+              read_json('qual-download/qualification-receipt.json'),
+              expected_snapshot_id=os.environ['SNAPSHOT_ID'],
+              expected_snapshot_digest=os.environ['SNAPSHOT_DIGEST'],
+          )
+          PY
+                echo "Reused exact same-cohort Clean-VM + 7-Surface UI qualification from ${carrier_tag} (${reused_run_url})"
+                exit 0
+              fi
+            fi
+          fi
+
           start_iso="$(date -u -d '15 seconds ago' +'%Y-%m-%dT%H:%M:%SZ')"
           gh workflow run release-stable.yml \
             --repo "$APP_REPO" \
