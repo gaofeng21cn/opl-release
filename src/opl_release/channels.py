@@ -1,12 +1,15 @@
 """Atomic Canary/Stable channel manifest snapshot publication, qualification gating, promotion, and rollback."""
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .common import ReleaseError, read_json, write_json
 
@@ -37,6 +40,22 @@ REQUIRED_QUALIFICATION_GATES = (
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+@contextlib.contextmanager
+def channel_lock(channels_dir: Path | str) -> Iterator[None]:
+    root = Path(channels_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    lock_path = root / '.channels.lock'
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def manifest_digest(payload: dict[str, Any]) -> str:
@@ -265,36 +284,37 @@ def publish_channel_snapshot(
     update_canary: bool = True,
 ) -> dict[str, Any]:
     root = Path(channels_dir)
-    snapshot_doc = dict(manifest_payload)
-    snapshot_doc['channel'] = 'snapshot'
-    validate_channel_manifest(snapshot_doc, expected_channel='snapshot')
+    with channel_lock(root):
+        snapshot_doc = dict(manifest_payload)
+        snapshot_doc['channel'] = 'snapshot'
+        validate_channel_manifest(snapshot_doc, expected_channel='snapshot')
 
-    snapshot_id = snapshot_doc['snapshot_id']
-    snapshot_path = root / 'snapshots' / f'{snapshot_id}.json'
-    if snapshot_path.exists():
-        existing = read_json(snapshot_path)
-        if manifest_digest(existing) != manifest_digest(snapshot_doc):
-            raise ReleaseError(f'Immutable snapshot {snapshot_id} already exists with different content')
-    else:
-        write_json(snapshot_path, snapshot_doc)
+        snapshot_id = snapshot_doc['snapshot_id']
+        snapshot_path = root / 'snapshots' / f'{snapshot_id}.json'
+        if snapshot_path.exists():
+            existing = read_json(snapshot_path)
+            if manifest_digest(existing) != manifest_digest(snapshot_doc):
+                raise ReleaseError(f'Immutable snapshot {snapshot_id} already exists with different content')
+        else:
+            write_json(snapshot_path, snapshot_doc)
 
-    canary_digest = None
-    if update_canary:
-        canary_doc = dict(snapshot_doc)
-        canary_doc['channel'] = 'canary'
-        canary_doc['published_at'] = snapshot_doc.get('published_at') or _utc_now_iso()
-        validate_channel_manifest(canary_doc, expected_channel='canary')
-        write_json(root / 'canary' / 'manifest.json', canary_doc)
-        canary_digest = manifest_digest(canary_doc)
+        canary_digest = None
+        if update_canary:
+            canary_doc = dict(snapshot_doc)
+            canary_doc['channel'] = 'canary'
+            canary_doc['published_at'] = snapshot_doc.get('published_at') or _utc_now_iso()
+            validate_channel_manifest(canary_doc, expected_channel='canary')
+            write_json(root / 'canary' / 'manifest.json', canary_doc)
+            canary_digest = manifest_digest(canary_doc)
 
-    return {
-        'status': 'snapshot_published',
-        'snapshot_id': snapshot_id,
-        'snapshot_path': str(snapshot_path),
-        'snapshot_digest': manifest_digest(snapshot_doc),
-        'canary_updated': update_canary,
-        'canary_digest': canary_digest,
-    }
+        return {
+            'status': 'snapshot_published',
+            'snapshot_id': snapshot_id,
+            'snapshot_path': str(snapshot_path),
+            'snapshot_digest': manifest_digest(snapshot_doc),
+            'canary_updated': update_canary,
+            'canary_digest': canary_digest,
+        }
 
 
 def promote_channel(
@@ -305,94 +325,100 @@ def promote_channel(
     published_at: str | None = None,
     qualification_receipt: dict[str, Any] | None = None,
     require_qualification: bool = False,
+    expected_previous_snapshot_id: str | None = None,
 ) -> dict[str, Any]:
     if target_channel not in ('stable', 'canary'):
         raise ReleaseError(f'Unsupported promotion target channel: {target_channel!r}')
     root = Path(channels_dir)
+    with channel_lock(root):
+        if snapshot_id is None:
+            canary_path = root / 'canary' / 'manifest.json'
+            if not canary_path.exists():
+                raise ReleaseError('Cannot promote without --snapshot-id when canary/manifest.json does not exist')
+            canary_manifest = validate_channel_manifest(read_json(canary_path), expected_channel='canary')
+            snapshot_id = canary_manifest['snapshot_id']
+            promoted_from = f'canary:{snapshot_id}'
+        else:
+            promoted_from = f'snapshot:{snapshot_id}'
 
-    if snapshot_id is None:
-        canary_path = root / 'canary' / 'manifest.json'
-        if not canary_path.exists():
-            raise ReleaseError('Cannot promote without --snapshot-id when canary/manifest.json does not exist')
-        canary_manifest = validate_channel_manifest(read_json(canary_path), expected_channel='canary')
-        snapshot_id = canary_manifest['snapshot_id']
-        promoted_from = f'canary:{snapshot_id}'
-    else:
-        promoted_from = f'snapshot:{snapshot_id}'
+        if not SNAPSHOT_ID_RE.fullmatch(snapshot_id):
+            raise ReleaseError(f'Invalid snapshot_id: {snapshot_id!r}')
+        snapshot_path = root / 'snapshots' / f'{snapshot_id}.json'
+        if not snapshot_path.exists():
+            raise ReleaseError(f'Snapshot not found: {snapshot_path}')
 
-    if not SNAPSHOT_ID_RE.fullmatch(snapshot_id):
-        raise ReleaseError(f'Invalid snapshot_id: {snapshot_id!r}')
-    snapshot_path = root / 'snapshots' / f'{snapshot_id}.json'
-    if not snapshot_path.exists():
-        raise ReleaseError(f'Snapshot not found: {snapshot_path}')
+        base_doc = validate_channel_manifest(read_json(snapshot_path), expected_channel='snapshot')
+        base_digest = manifest_digest(base_doc)
 
-    base_doc = validate_channel_manifest(read_json(snapshot_path), expected_channel='snapshot')
-    base_digest = manifest_digest(base_doc)
-
-    if require_qualification and qualification_receipt is None:
-        raise ReleaseError('Stable channel promotion requires a verified --qualification-receipt')
-    if qualification_receipt is not None:
-        validate_channel_qualification_receipt(
-            qualification_receipt,
-            expected_snapshot_id=snapshot_id,
-            expected_snapshot_digest=base_digest,
-        )
-
-    target_path = root / target_channel / 'manifest.json'
-    previous_snapshot_id = None
-    prev_doc: dict[str, Any] | None = None
-    if target_path.exists():
-        prev = read_json(target_path)
-        if isinstance(prev, dict):
-            prev_doc = prev
-            previous_snapshot_id = prev.get('snapshot_id')
-            if previous_snapshot_id == snapshot_id:
-                return {
-                    'status': 'unchanged',
-                    'channel': target_channel,
-                    'snapshot_id': snapshot_id,
-                    'previous_snapshot_id': previous_snapshot_id,
-                    'manifest_path': str(target_path),
-                    'manifest_digest': manifest_digest(prev),
-                    'min_shell_abi': prev.get('min_shell_abi', base_doc['min_shell_abi']),
-                }
-
-    promoted_doc = dict(base_doc)
-    promoted_doc['channel'] = target_channel
-    promoted_doc['published_at'] = published_at or _utc_now_iso()
-    promoted_doc['promoted_from'] = promoted_from
-    promoted_doc.pop('rolled_back_from', None)
-    if target_channel == 'stable':
-        for android_key in ('android_carrier', 'android_runtime'):
-            block = promoted_doc.get(android_key)
-            is_pre = (
-                isinstance(block, dict)
-                and (
-                    block.get('prerelease') is True
-                    or '-' in str(block.get('display_version') or block.get('studio_version') or '')
-                    or '-' in str(block.get('release_tag') or '').removeprefix('android-runtime-').removeprefix('android-')
-                )
+        if require_qualification and qualification_receipt is None:
+            raise ReleaseError('Stable channel promotion requires a verified --qualification-receipt')
+        if qualification_receipt is not None:
+            validate_channel_qualification_receipt(
+                qualification_receipt,
+                expected_snapshot_id=snapshot_id,
+                expected_snapshot_digest=base_digest,
             )
-            if is_pre:
-                prev_block = prev_doc.get(android_key) if isinstance(prev_doc, dict) else None
-                if isinstance(prev_block, dict) and prev_block.get('prerelease') is not True:
-                    promoted_doc[android_key] = prev_block
-                else:
-                    promoted_doc.pop(android_key, None)
-    validate_channel_manifest(promoted_doc, expected_channel=target_channel)
-    write_json(target_path, promoted_doc)
 
-    return {
-        'status': 'channel_promoted',
-        'channel': target_channel,
-        'snapshot_id': snapshot_id,
-        'previous_snapshot_id': previous_snapshot_id,
-        'promoted_from': promoted_from,
-        'manifest_path': str(target_path),
-        'manifest_digest': manifest_digest(promoted_doc),
-        'min_shell_abi': promoted_doc['min_shell_abi'],
-        'qualification_verified': qualification_receipt is not None,
-    }
+        target_path = root / target_channel / 'manifest.json'
+        previous_snapshot_id = None
+        prev_doc: dict[str, Any] | None = None
+        if target_path.exists():
+            prev = read_json(target_path)
+            if isinstance(prev, dict):
+                prev_doc = prev
+                previous_snapshot_id = prev.get('snapshot_id')
+        if expected_previous_snapshot_id is not None and (previous_snapshot_id or '') != expected_previous_snapshot_id:
+            raise ReleaseError(
+                f'Channel {target_channel} CAS mismatch: expected previous snapshot {expected_previous_snapshot_id!r}, '
+                f'found {previous_snapshot_id!r}'
+            )
+        if prev_doc is not None and previous_snapshot_id == snapshot_id:
+            return {
+                'status': 'unchanged',
+                'channel': target_channel,
+                'snapshot_id': snapshot_id,
+                'previous_snapshot_id': previous_snapshot_id,
+                'manifest_path': str(target_path),
+                'manifest_digest': manifest_digest(prev_doc),
+                'min_shell_abi': prev_doc.get('min_shell_abi', base_doc['min_shell_abi']),
+            }
+
+        promoted_doc = dict(base_doc)
+        promoted_doc['channel'] = target_channel
+        promoted_doc['published_at'] = published_at or _utc_now_iso()
+        promoted_doc['promoted_from'] = promoted_from
+        promoted_doc.pop('rolled_back_from', None)
+        if target_channel == 'stable':
+            for android_key in ('android_carrier', 'android_runtime'):
+                block = promoted_doc.get(android_key)
+                is_pre = (
+                    isinstance(block, dict)
+                    and (
+                        block.get('prerelease') is True
+                        or '-' in str(block.get('display_version') or block.get('studio_version') or '')
+                        or '-' in str(block.get('release_tag') or '').removeprefix('android-runtime-').removeprefix('android-')
+                    )
+                )
+                if is_pre:
+                    prev_block = prev_doc.get(android_key) if isinstance(prev_doc, dict) else None
+                    if isinstance(prev_block, dict) and prev_block.get('prerelease') is not True:
+                        promoted_doc[android_key] = prev_block
+                    else:
+                        promoted_doc.pop(android_key, None)
+        validate_channel_manifest(promoted_doc, expected_channel=target_channel)
+        write_json(target_path, promoted_doc)
+
+        return {
+            'status': 'channel_promoted',
+            'channel': target_channel,
+            'snapshot_id': snapshot_id,
+            'previous_snapshot_id': previous_snapshot_id,
+            'promoted_from': promoted_from,
+            'manifest_path': str(target_path),
+            'manifest_digest': manifest_digest(promoted_doc),
+            'min_shell_abi': promoted_doc['min_shell_abi'],
+            'qualification_verified': qualification_receipt is not None,
+        }
 
 
 def rollback_channel(
@@ -401,36 +427,45 @@ def rollback_channel(
     to_snapshot_id: str,
     target_channel: str = 'stable',
     published_at: str | None = None,
+    expected_previous_snapshot_id: str | None = None,
 ) -> dict[str, Any]:
     if target_channel not in ('stable', 'canary'):
         raise ReleaseError(f'Unsupported rollback target channel: {target_channel!r}')
     if not SNAPSHOT_ID_RE.fullmatch(to_snapshot_id):
         raise ReleaseError(f'Invalid snapshot_id: {to_snapshot_id!r}')
     root = Path(channels_dir)
-    snapshot_path = root / 'snapshots' / f'{to_snapshot_id}.json'
-    if not snapshot_path.exists():
-        raise ReleaseError(f'Target rollback snapshot not found: {snapshot_path}')
+    with channel_lock(root):
+        snapshot_path = root / 'snapshots' / f'{to_snapshot_id}.json'
+        if not snapshot_path.exists():
+            raise ReleaseError(f'Target rollback snapshot not found: {snapshot_path}')
 
-    base_doc = validate_channel_manifest(read_json(snapshot_path))
-    target_path = root / target_channel / 'manifest.json'
-    rolled_back_from = 'unknown'
-    if target_path.exists():
-        current = read_json(target_path)
-        if isinstance(current, dict) and isinstance(current.get('snapshot_id'), str):
-            rolled_back_from = current['snapshot_id']
+        base_doc = validate_channel_manifest(read_json(snapshot_path))
+        target_path = root / target_channel / 'manifest.json'
+        actual_prev: str | None = None
+        rolled_back_from = 'unknown'
+        if target_path.exists():
+            current = read_json(target_path)
+            if isinstance(current, dict) and isinstance(current.get('snapshot_id'), str):
+                actual_prev = current['snapshot_id']
+                rolled_back_from = current['snapshot_id']
+        if expected_previous_snapshot_id is not None and (actual_prev or '') != expected_previous_snapshot_id:
+            raise ReleaseError(
+                f'Channel {target_channel} rollback CAS mismatch: expected previous snapshot '
+                f'{expected_previous_snapshot_id!r}, found {actual_prev!r}'
+            )
 
-    rolled_doc = dict(base_doc)
-    rolled_doc['channel'] = target_channel
-    rolled_doc['published_at'] = published_at or _utc_now_iso()
-    rolled_doc['rolled_back_from'] = rolled_back_from
-    validate_channel_manifest(rolled_doc, expected_channel=target_channel)
-    write_json(target_path, rolled_doc)
+        rolled_doc = dict(base_doc)
+        rolled_doc['channel'] = target_channel
+        rolled_doc['published_at'] = published_at or _utc_now_iso()
+        rolled_doc['rolled_back_from'] = rolled_back_from
+        validate_channel_manifest(rolled_doc, expected_channel=target_channel)
+        write_json(target_path, rolled_doc)
 
-    return {
-        'status': 'channel_rolled_back',
-        'channel': target_channel,
-        'snapshot_id': to_snapshot_id,
-        'rolled_back_from': rolled_back_from,
-        'manifest_path': str(target_path),
-        'manifest_digest': manifest_digest(rolled_doc),
-    }
+        return {
+            'status': 'channel_rolled_back',
+            'channel': target_channel,
+            'snapshot_id': to_snapshot_id,
+            'rolled_back_from': rolled_back_from,
+            'manifest_path': str(target_path),
+            'manifest_digest': manifest_digest(rolled_doc),
+        }

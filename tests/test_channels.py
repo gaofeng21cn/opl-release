@@ -547,6 +547,67 @@ class ChannelManifestTests(unittest.TestCase):
             mutated['clean_vm_ui_qualification'][field] = bad_val
             self.assertIsNone(match_carrier_qualification_attestation(mutated, snap), f'Expected mismatch for {field}')
 
+    def test_promote_and_rollback_cas_preconditions_and_atomic_locked_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            channels_dir = Path(tmp) / 'channels'
+            s1 = _sample_manifest('2026-12-11T00-00-00Z-s1')
+            s2 = _sample_manifest('2026-12-11T01-00-00Z-s2')
+            s2['opl_base']['version'] = '0.6.1'
+            publish_channel_snapshot(channels_dir, s1, update_canary=True)
+            publish_channel_snapshot(channels_dir, s2, update_canary=True)
+
+            # Initial promote expects empty previous snapshot ""
+            with self.assertRaisesRegex(ReleaseError, 'CAS mismatch'):
+                promote_channel(
+                    channels_dir,
+                    snapshot_id=s1['snapshot_id'],
+                    target_channel='stable',
+                    expected_previous_snapshot_id='nonexistent-prev',
+                )
+            res1 = promote_channel(
+                channels_dir,
+                snapshot_id=s1['snapshot_id'],
+                target_channel='stable',
+                expected_previous_snapshot_id='',
+            )
+            self.assertEqual(res1['status'], 'channel_promoted')
+
+            # Concurrent drift detected by expected_previous_snapshot_id fails closed without overwriting stable
+            with self.assertRaisesRegex(ReleaseError, 'CAS mismatch'):
+                promote_channel(
+                    channels_dir,
+                    snapshot_id=s2['snapshot_id'],
+                    target_channel='stable',
+                    expected_previous_snapshot_id='',
+                )
+            self.assertEqual(read_json(channels_dir / 'stable' / 'manifest.json')['snapshot_id'], s1['snapshot_id'])
+
+            res2 = promote_channel(
+                channels_dir,
+                snapshot_id=s2['snapshot_id'],
+                target_channel='stable',
+                expected_previous_snapshot_id=s1['snapshot_id'],
+            )
+            self.assertEqual(res2['status'], 'channel_promoted')
+
+            with self.assertRaisesRegex(ReleaseError, 'rollback CAS mismatch'):
+                rollback_channel(
+                    channels_dir,
+                    to_snapshot_id=s1['snapshot_id'],
+                    target_channel='stable',
+                    expected_previous_snapshot_id='stale-snap',
+                )
+            rb = rollback_channel(
+                channels_dir,
+                to_snapshot_id=s1['snapshot_id'],
+                target_channel='stable',
+                expected_previous_snapshot_id=s2['snapshot_id'],
+            )
+            self.assertEqual(rb['status'], 'channel_rolled_back')
+            self.assertEqual(rb['rolled_back_from'], s2['snapshot_id'])
+            leftover_tmps = list(channels_dir.rglob('*.tmp'))
+            self.assertEqual(leftover_tmps, [])
+
 
 if __name__ == '__main__':
     unittest.main()
