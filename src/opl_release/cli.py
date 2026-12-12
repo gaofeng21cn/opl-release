@@ -137,6 +137,13 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument('--target-channel', default='stable', choices=['stable', 'canary'])
     rb.add_argument('--published-at')
     rb.add_argument('--output', type=Path)
+    for pointer_command in (pub_snap, prom, rb):
+        pointer_command.add_argument(
+            '--expected-previous-snapshot-id', help='Snapshot selected before the operation. Pass an empty value for an absent channel.',
+        )
+        pointer_command.add_argument(
+            '--expected-previous-epoch', type=int, help='Selected channel_epoch. Use 0 for legacy or absent channels.',
+        )
     return parser
 
 
@@ -267,6 +274,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.channels_dir,
                 read_json(args.input),
                 update_canary=not args.no_canary,
+                expected_previous_snapshot_id=args.expected_previous_snapshot_id,
+                expected_previous_epoch=args.expected_previous_epoch,
             )
             if args.output:
                 write_json(args.output, result)
@@ -297,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
                 published_at=args.published_at,
                 qualification_receipt=qual_payload,
                 require_qualification=args.require_qualification,
+                expected_previous_snapshot_id=args.expected_previous_snapshot_id,
+                expected_previous_epoch=args.expected_previous_epoch,
             )
             if args.output:
                 write_json(args.output, result)
@@ -307,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
             result = rollback_channel(
                 args.channels_dir,
                 to_snapshot_id=args.to_snapshot_id,
+                expected_previous_snapshot_id=args.expected_previous_snapshot_id,
+                expected_previous_epoch=args.expected_previous_epoch,
                 target_channel=args.target_channel,
                 published_at=args.published_at,
             )

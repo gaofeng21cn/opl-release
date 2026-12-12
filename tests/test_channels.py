@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from opl_release.channels import (
     build_channel_qualification_receipt,
@@ -17,12 +21,13 @@ from opl_release.cli import main as cli_main
 from opl_release.common import ReleaseError, read_json, write_json
 
 
-def _sample_manifest(snapshot_id: str, *, min_shell_abi: int = 1, base_abi: int = 1) -> dict:
+def _sample_manifest(snapshot_id: str, *, min_shell_abi: int = 1, base_abi: int = 1,
+                     published_at: str = '2026-12-05T08:20:00Z') -> dict:
     return {
         'schema': 'opl_channel_manifest.v1',
         'channel': 'snapshot',
         'snapshot_id': snapshot_id,
-        'published_at': '2026-12-05T08:20:00Z',
+        'published_at': published_at,
         'min_shell_abi': min_shell_abi,
         'desktop_carrier': {
             'display_version': '1.0.0',
@@ -53,10 +58,76 @@ def _sample_manifest(snapshot_id: str, *, min_shell_abi: int = 1, base_abi: int 
 
 
 class ChannelManifestTests(unittest.TestCase):
+    def test_cli_cas_replay_and_explicit_rollback(self):
+        with tempfile.TemporaryDirectory() as td, redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            root = Path(td)
+            old = _sample_manifest('old', published_at='2026-12-05T01:00:00Z')
+            new = _sample_manifest('new', published_at='2026-12-05T02:00:00Z')
+            for doc in [old, new]:
+                write_json(root / 'candidate.json', doc)
+                self.assertEqual(cli_main(['publish-channel-snapshot', '--input', str(root / 'candidate.json'),
+                                           '--channels-dir', td]), 0)
+            stable = root / 'stable/manifest.json'
+            canary = root / 'canary/manifest.json'
+            args = ['promote-channel', '--channels-dir', td, '--snapshot-id']
+            expected = '--expected-previous-snapshot-id'
+            epoch = '--expected-previous-epoch'
+            self.assertEqual(cli_main([*args, 'old', expected, '', epoch, '0']), 0)
+            self.assertEqual(cli_main([*args, 'new', expected, '', epoch, '0']), 1)
+            upgrade = [*args, 'new', expected, 'old', epoch, '1']
+            self.assertEqual(cli_main(upgrade), 0)
+            self.assertEqual(cli_main(upgrade), 0)
+            self.assertEqual(read_json(stable)['channel_epoch'], 2)
+            self.assertEqual(cli_main([*args, 'old']), 1)
+            write_json(root / 'candidate.json', old)
+            self.assertEqual(cli_main(['publish-channel-snapshot', '--input', str(root / 'candidate.json'),
+                                       '--channels-dir', td]), 1)
+            self.assertEqual([read_json(p)['snapshot_id'] for p in (canary, stable)], ['new', 'new'])
+            rollback = ['rollback-channel', '--channels-dir', td, '--to-snapshot-id', 'old', expected, 'new']
+            self.assertEqual(cli_main([*rollback, epoch, '1']), 1)
+            self.assertEqual(cli_main([*rollback, epoch, '2']), 0)
+            self.assertEqual(cli_main([*rollback, epoch, '2']), 0)
+            self.assertEqual(cli_main(upgrade), 1)
+            self.assertEqual(read_json(stable)['channel_epoch'], 3)
+            self.assertEqual(read_json(stable)['snapshot_id'], 'old')
+
+    def test_one_winner_for_two_canary_writers_and_recovery_after_snapshot_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            origin = _sample_manifest('initial')
+            pointer = root / 'canary/manifest.json'
+
+            def fail_pointer(path, value):
+                if path == pointer:
+                    raise OSError('interrupted')
+                write_json(path, value)
+
+            with patch('opl_release.channels.write_json', side_effect=fail_pointer):
+                with self.assertRaisesRegex(OSError, 'interrupted'):
+                    publish_channel_snapshot(root, origin, expected_previous_snapshot_id='')
+            self.assertTrue((root / 'snapshots/initial.json').exists())
+            self.assertFalse(pointer.exists())
+            publish_channel_snapshot(root, origin, expected_previous_snapshot_id='')
+
+            def race(hour):
+                candidate = _sample_manifest(f'candidate-{hour}', published_at=f'2026-12-05T{hour}:00:00Z')
+                try:
+                    publish_channel_snapshot(root, candidate, expected_previous_snapshot_id='initial',
+                                             expected_previous_epoch=1)
+                except ReleaseError as exc:
+                    self.assertIn('CAS mismatch', str(exc))
+                    return None
+                return candidate['snapshot_id']
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                winners = list(filter(None, pool.map(race, (10, 11))))
+            self.assertEqual(winners, [read_json(pointer)['snapshot_id']])
+            self.assertEqual(read_json(pointer)['channel_epoch'], 2)
+
     def test_publish_promote_unchanged_and_rollback_channel(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             channels_dir = Path(td) / 'channels'
-            s1 = _sample_manifest('2026-12-05T06-00-00Z-s1')
+            s1 = _sample_manifest('2026-12-05T06-00-00Z-s1', published_at='2026-12-05T06:00:00Z')
             pub1 = publish_channel_snapshot(channels_dir, s1, update_canary=True)
             self.assertEqual(pub1['status'], 'snapshot_published')
             self.assertTrue((channels_dir / 'snapshots' / '2026-12-05T06-00-00Z-s1.json').exists())
@@ -69,7 +140,7 @@ class ChannelManifestTests(unittest.TestCase):
             noop = promote_channel(channels_dir, target_channel='stable', published_at='2026-12-05T07:05:00Z')
             self.assertEqual(noop['status'], 'unchanged')
 
-            s2 = _sample_manifest('2026-12-05T08-00-00Z-s2', min_shell_abi=2, base_abi=2)
+            s2 = _sample_manifest('2026-12-05T08-00-00Z-s2', min_shell_abi=2, base_abi=2, published_at='2026-12-05T08:00:00Z')
             publish_channel_snapshot(channels_dir, s2, update_canary=True)
             promote_channel(channels_dir, target_channel='stable', published_at='2026-12-05T08:10:00Z')
             self.assertEqual(read_json(channels_dir / 'stable' / 'manifest.json')['snapshot_id'], '2026-12-05T08-00-00Z-s2')
@@ -211,6 +282,21 @@ class ChannelManifestTests(unittest.TestCase):
 
             noop = assemble_canary_snapshot(channels_dir, source_fetcher=lambda: mock_sources)
             self.assertEqual(noop['status'], 'unchanged')
+
+            # A slow discovery run must not supersede a newer channel decision,
+            # even when that decision rolled back to the same snapshot ID.
+            def change_while_fetching():
+                replacement = _sample_manifest('temporary', published_at='2026-12-06T10:46:00Z')
+                publish_channel_snapshot(channels_dir, replacement)
+                rollback_channel(channels_dir, target_channel='canary', to_snapshot_id=res['snapshot_id'])
+                return mock_sources
+
+            with self.assertRaisesRegex(ReleaseError, 'CAS mismatch'):
+                assemble_canary_snapshot(
+                    channels_dir, source_fetcher=change_while_fetching, force=True,
+                    snapshot_id='delayed', published_at='2026-12-06T10:47:00Z',
+                )
+            self.assertEqual(read_json(channels_dir / 'canary/manifest.json')['snapshot_id'], res['snapshot_id'])
 
             opt_receipt = build_channel_qualification_receipt(
                 channels_dir,
@@ -433,7 +519,7 @@ class ChannelManifestTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             channels_dir = Path(td) / 'channels'
-            s_beta = _sample_manifest('2026-12-09T07-00-00Z-beta')
+            s_beta = _sample_manifest('2026-12-09T07-00-00Z-beta', published_at='2026-12-09T07:00:00Z')
             s_beta['android_carrier'] = {
                 'display_version': '1.0.1-beta.6',
                 'release_tag': 'android-v1.0.1-beta.6',
@@ -460,7 +546,7 @@ class ChannelManifestTests(unittest.TestCase):
             self.assertNotIn('android_carrier', stable_after_beta)
             self.assertNotIn('android_runtime', stable_after_beta)
 
-            s_ga = _sample_manifest('2026-12-09T08-00-00Z-ga102')
+            s_ga = _sample_manifest('2026-12-09T08-00-00Z-ga102', published_at='2026-12-09T08:00:00Z')
             s_ga['android_carrier'] = carrier
             s_ga['android_runtime'] = runtime
             publish_channel_snapshot(channels_dir, s_ga, update_canary=True)
@@ -469,7 +555,7 @@ class ChannelManifestTests(unittest.TestCase):
             self.assertEqual(stable_ga['android_carrier']['display_version'], '1.0.2')
             self.assertEqual(stable_ga['android_runtime']['studio_version'], '1.0.2')
 
-            s_next_beta = _sample_manifest('2026-12-09T09-00-00Z-beta103')
+            s_next_beta = _sample_manifest('2026-12-09T09-00-00Z-beta103', published_at='2026-12-09T09:00:00Z')
             s_next_beta['android_carrier'] = {
                 **s_beta['android_carrier'],
                 'display_version': '1.0.3-beta.1',
@@ -550,8 +636,8 @@ class ChannelManifestTests(unittest.TestCase):
     def test_promote_and_rollback_cas_preconditions_and_atomic_locked_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
             channels_dir = Path(tmp) / 'channels'
-            s1 = _sample_manifest('2026-12-11T00-00-00Z-s1')
-            s2 = _sample_manifest('2026-12-11T01-00-00Z-s2')
+            s1 = _sample_manifest('2026-12-11T00-00-00Z-s1', published_at='2026-12-11T00:00:00Z')
+            s2 = _sample_manifest('2026-12-11T01-00-00Z-s2', published_at='2026-12-11T01:00:00Z')
             s2['opl_base']['version'] = '0.6.1'
             publish_channel_snapshot(channels_dir, s1, update_canary=True)
             publish_channel_snapshot(channels_dir, s2, update_canary=True)

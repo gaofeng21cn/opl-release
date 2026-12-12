@@ -68,7 +68,12 @@ jobs:
             exit 0
           fi
           git commit -m "chore(channels): publish verified canary snapshot ${snap_id}"
-          git pull --rebase origin main
+          git fetch origin main
+          if ! git diff --quiet HEAD^ FETCH_HEAD -- channels/canary/manifest.json; then
+            echo "Canary changed during assembly. Rerun against the latest pointer." >&2
+            exit 1
+          fi
+          git rebase FETCH_HEAD
           git push origin HEAD:main
           echo "Published Canary snapshot ${snap_id}"
 

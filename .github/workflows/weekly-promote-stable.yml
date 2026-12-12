@@ -38,6 +38,7 @@ jobs:
       snapshot_id: ${{ steps.plan.outputs.snapshot_id }}
       snapshot_digest: ${{ steps.plan.outputs.snapshot_digest }}
       prev_stable_snapshot_id: ${{ steps.plan.outputs.prev_stable_snapshot_id }}
+      prev_stable_epoch: ${{ steps.plan.outputs.prev_stable_epoch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +58,9 @@ jobs:
 
           canary_doc = validate_channel_manifest(read_json('channels/canary/manifest.json'), expected_channel='canary')
           stable_path = Path('channels/stable/manifest.json')
-          stable_id = read_json(stable_path).get('snapshot_id') if stable_path.exists() else ''
+          stable = validate_channel_manifest(read_json(stable_path), expected_channel='stable') if stable_path.exists() else {}
+          stable_id = stable.get('snapshot_id', '')
+          stable_epoch = stable.get('channel_epoch', 0)
 
           target_id = os.environ.get('INPUT_SNAPSHOT_ID', '').strip() or canary_doc['snapshot_id']
           snap_path = Path('channels/snapshots') / f'{target_id}.json'
@@ -72,6 +75,7 @@ jobs:
               fh.write(f'snapshot_id={target_id}\n')
               fh.write(f'snapshot_digest={digest}\n')
               fh.write(f'prev_stable_snapshot_id={stable_id}\n')
+              fh.write(f'prev_stable_epoch={stable_epoch}\n')
           print(json.dumps({
               'should_promote': should_promote == 'true',
               'snapshot_id': target_id,
@@ -255,6 +259,8 @@ jobs:
       - name: Promote snapshot to Stable and commit pointer
         env:
           SNAPSHOT_ID: ${{ needs.select-snapshot.outputs.snapshot_id }}
+          PREVIOUS_ID: ${{ needs.select-snapshot.outputs.prev_stable_snapshot_id }}
+          PREVIOUS_EPOCH: ${{ needs.select-snapshot.outputs.prev_stable_epoch }}
           DRY_RUN: ${{ inputs.dry_run }}
           PYTHONPATH: src
         run: |
@@ -263,6 +269,8 @@ jobs:
             --channels-dir channels \
             --snapshot-id "$SNAPSHOT_ID" \
             --target-channel stable \
+            --expected-previous-snapshot-id "$PREVIOUS_ID" \
+            --expected-previous-epoch "$PREVIOUS_EPOCH" \
             --qualification-receipt qual-evidence/qualification-receipt.json \
             --require-qualification \
             --output "$RUNNER_TEMP/promote-result.json"
@@ -280,7 +288,12 @@ jobs:
             exit 0
           fi
           git commit -m "chore(channels): weekly promote verified snapshot ${SNAPSHOT_ID} to stable"
-          git pull --rebase origin main
+          git fetch origin main
+          if ! git diff --quiet HEAD^ FETCH_HEAD -- channels/stable/manifest.json; then
+            echo "Stable changed after selection. Rerun qualification against the latest pointer." >&2
+            exit 1
+          fi
+          git rebase FETCH_HEAD
           git push origin HEAD:main
 
       - name: Notify Edge Download Mirror Prewarm

@@ -378,7 +378,9 @@ def assemble_canary_snapshot(
 ) -> dict[str, Any]:
     root = Path(channels_dir)
     canary_path = root / 'canary' / 'manifest.json'
-    base_template = read_json(canary_path) if canary_path.exists() else {}
+    base_template = validate_channel_manifest(
+        read_json(canary_path), expected_channel='canary',
+    ) if canary_path.exists() else {}
     if source_fetcher is not None:
         live = source_fetcher()
     else:
@@ -466,6 +468,8 @@ def assemble_canary_snapshot(
             == candidate['catalog_snapshot']['official_profile_digest']
         )
         if same:
+            if promote_initial_stable:
+                promote_channel(root, snapshot_id=cur['snapshot_id'], expected_previous_snapshot_id='')
             return {
                 'status': 'unchanged',
                 'snapshot_id': cur['snapshot_id'],
@@ -473,8 +477,13 @@ def assemble_canary_snapshot(
                 'dsh_composition_id': live['dsh_composition_id'],
             }
 
-    pub = publish_channel_snapshot(root, candidate, update_canary=True)
+    pub = publish_channel_snapshot(
+        root, candidate, update_canary=True,
+        expected_previous_snapshot_id=base_template.get('snapshot_id', ''),
+        expected_previous_epoch=base_template.get('channel_epoch', 0),
+    )
     if promote_initial_stable:
-        promote_channel(root, snapshot_id=snap_id, target_channel='stable', published_at=pub_iso)
+        promote_channel(root, snapshot_id=snap_id, target_channel='stable', published_at=pub_iso,
+                        expected_previous_snapshot_id='')
         pub['initial_stable_synced'] = True
     return pub
