@@ -1,0 +1,64 @@
+{
+  "schema": "opl_channel_manifest.v1",
+  "channel": "snapshot",
+  "snapshot_id": "2026-12-18T01-48-52Z-fw0.7.6-092120c",
+  "published_at": "2026-12-18T01:48:52Z",
+  "min_shell_abi": 1,
+  "desktop_carrier": {
+    "display_version": "1.0.7",
+    "updater_version": "1.0.7",
+    "shell_fingerprint": "sha256:c0156182c51360569b7e683b52a1231dc32feaae596def7154de4d0c13a61c80",
+    "standard_release_tag": "v1.0.7",
+    "full_baseline_tag": "v1.0.7",
+    "mirror_base_path": "/app-releases/v1.0.7"
+  },
+  "opl_base": {
+    "version": "0.7.6",
+    "commit": "3757a6f5ea08b5942940a613de57c41e73e3022b",
+    "archive_path": "/framework-releases/v0.7.6/one-person-lab-framework-0.7.6.tar.gz",
+    "sha256": "efa32d94d7754758cb3140c8ed113ec262ab91475057e4c6a6b15cba68e8220e",
+    "min_shell_abi": 1
+  },
+  "dsh_plugins": {
+    "composition_id": "opl-agy-native-0.1.28+opl-channel-weixin-0.3.3+opl-codex-agents-0.1.29+opl-codex-native-0.1.30+opl-dsh-tool-mcp-0.1.7+opl-flow-workbench-0.1.15+opl-framework-bridge-0.1.35+opl-host-core-0.1.49+opl-materials-space-0.1.30+opl-mcp-apps-0.1.21+opl-media-preview-0.1.3+opl-runtime-status-0.1.19+opl-studio-client-0.1.62+opl-superagent-0.1.22+opl-team-bots-0.1.22+opl-web-routes-0.1.21",
+    "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
+    "reload_mode": "renderer_reload"
+  },
+  "runtime_engines": {
+    "codex_cli": {
+      "version": "0.174.0",
+      "package_url": "/runtime-deps/codex/codex-0.174.0.tgz",
+      "shasum": "3062d3048a5e9e2077782fca8cf9ca7721e17317",
+      "integrity": "sha512-lPOTUPn9688OtXstkfYbllzTrvOjdQQO5n6Z9k6+H6R4G8Yn6ZIJULBlDoDCEmZkQkRhJB0eohT2i7PjjYjxTQ=="
+    },
+    "agy_cli": {
+      "version": "1.5.24",
+      "fallback_harness": "embedded_gemini_l2",
+      "manifest_url": "/runtime-deps/manifest.json"
+    }
+  },
+  "catalog_snapshot": {
+    "index_path": "/catalog/catalog-index.json",
+    "catalog_commit": "092120cc288e94246cc9ccc6b6f4f5c9f1e55634",
+    "official_profile_digest": "sha256:35960602b408cb5dc9d9c646d4b01acdef4c00b55afc8f5b8c301eed8d126d41"
+  },
+  "android_carrier": {
+    "display_version": "1.0.7",
+    "release_tag": "v1.0.7",
+    "apk_asset": "OnePersonLab-Android-arm64.apk",
+    "apk_sha256": "sha256:8b7182d750729e696fe278ad224d166500a158350056193b25e68c71803139b2",
+    "mirror_base_path": "/app-releases/v1.0.7",
+    "prerelease": false
+  },
+  "android_runtime": {
+    "studio_version": "1.0.7",
+    "release_tag": "v1.0.7",
+    "archive_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst",
+    "archive_sha256": "sha256:1fc015d1ae64c32c24844d4d7c657b606201d64cf96f285e030916976367e3d1",
+    "manifest_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst.json",
+    "signature_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst.json.sig",
+    "signature_namespace": "opl-studio-android-runtime-v1",
+    "mirror_base_path": "/app-releases/v1.0.7",
+    "prerelease": false
+  }
+}
