@@ -1,16 +1,16 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-21T01-35-49Z-fw0.7.6-87baa8d",
-  "published_at": "2026-12-21T01:35:49Z",
+  "snapshot_id": "2026-12-21T04-25-48Z-fw0.7.6-d569402",
+  "published_at": "2026-12-21T04:25:48Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
-    "display_version": "1.0.7",
-    "updater_version": "1.0.7",
-    "shell_fingerprint": "sha256:c0156182c51360569b7e683b52a1231dc32feaae596def7154de4d0c13a61c80",
-    "standard_release_tag": "v1.0.7",
-    "full_baseline_tag": "v1.0.7",
-    "mirror_base_path": "/app-releases/v1.0.7"
+    "display_version": "1.0.8",
+    "updater_version": "1.0.8",
+    "shell_fingerprint": "sha256:cf6357dd6ebb86afbe82df5fef3761e401171edec8baddbc8f6b49a542a6c265",
+    "standard_release_tag": "v1.0.8",
+    "full_baseline_tag": "v1.0.8",
+    "mirror_base_path": "/app-releases/v1.0.8"
   },
   "opl_base": {
     "version": "0.7.6",
@@ -39,27 +39,27 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "87baa8d9273b79720906dfb84be9067c75e3cf95",
-    "official_profile_digest": "sha256:1961de3a6a1e6c2793f23755085122b0aca1769d45c501781f29d4eed9c2c97a"
+    "catalog_commit": "d5694029c9a112431a45b5f456295ddba0f939c1",
+    "official_profile_digest": "sha256:1e94c8dfffc415684c5e1b7974e1239b53290b4a4fa782ba5352fbf5419e6be3"
   },
   "android_carrier": {
-    "display_version": "1.0.7",
-    "release_tag": "v1.0.7",
+    "display_version": "1.0.8",
+    "release_tag": "v1.0.8",
     "apk_asset": "OnePersonLab-Android-arm64.apk",
-    "apk_sha256": "sha256:8b7182d750729e696fe278ad224d166500a158350056193b25e68c71803139b2",
-    "mirror_base_path": "/app-releases/v1.0.7",
+    "apk_sha256": "sha256:793d367dfcad6da2553056c17de12545eef71de7da0cf57ebb37fe462f0996f6",
+    "mirror_base_path": "/app-releases/v1.0.8",
     "prerelease": false
   },
   "android_runtime": {
-    "studio_version": "1.0.7",
-    "release_tag": "v1.0.7",
-    "archive_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst",
-    "archive_sha256": "sha256:1fc015d1ae64c32c24844d4d7c657b606201d64cf96f285e030916976367e3d1",
-    "manifest_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst.json",
-    "signature_asset": "opl-studio-android-1.0.7-linux-arm64.tar.zst.json.sig",
+    "studio_version": "1.0.8",
+    "release_tag": "v1.0.8",
+    "archive_asset": "opl-studio-android-1.0.8-linux-arm64.tar.zst",
+    "archive_sha256": "sha256:1194dbaf2fa01d86a969ab6e713a4db1ee884143d76c338bb48a92d5c2f72acf",
+    "manifest_asset": "opl-studio-android-1.0.8-linux-arm64.tar.zst.json",
+    "signature_asset": "opl-studio-android-1.0.8-linux-arm64.tar.zst.json.sig",
     "signature_namespace": "opl-studio-android-runtime-v1",
-    "mirror_base_path": "/app-releases/v1.0.7",
+    "mirror_base_path": "/app-releases/v1.0.8",
     "prerelease": false
   },
-  "channel_epoch": 12
+  "channel_epoch": 13
 }
