@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-21T04-25-48Z-fw0.7.6-d569402",
-  "published_at": "2026-12-21T04:25:48Z",
+  "snapshot_id": "2026-12-22T03-33-24Z-fw0.7.7-b0ae988",
+  "published_at": "2026-12-22T03:33:24Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.0.8",
@@ -13,14 +13,14 @@
     "mirror_base_path": "/app-releases/v1.0.8"
   },
   "opl_base": {
-    "version": "0.7.6",
-    "commit": "3757a6f5ea08b5942940a613de57c41e73e3022b",
-    "archive_path": "/framework-releases/v0.7.6/one-person-lab-framework-0.7.6.tar.gz",
-    "sha256": "efa32d94d7754758cb3140c8ed113ec262ab91475057e4c6a6b15cba68e8220e",
+    "version": "0.7.7",
+    "commit": "25e549a1756ad7a94bf066312a0c8b1097064793",
+    "archive_path": "/framework-releases/v0.7.7/one-person-lab-framework-0.7.7.tar.gz",
+    "sha256": "ffc13e3acd5279029ee8ee9b8c474fad9eaa64322e738c33ab60c901bd03dd32",
     "min_shell_abi": 1
   },
   "dsh_plugins": {
-    "composition_id": "opl-agy-native-0.1.29+opl-channel-weixin-0.3.3+opl-codex-agents-0.1.29+opl-codex-native-0.1.30+opl-dsh-tool-mcp-0.1.7+opl-flow-workbench-0.1.15+opl-framework-bridge-0.1.35+opl-host-core-0.1.49+opl-materials-space-0.1.30+opl-mcp-apps-0.1.21+opl-media-preview-0.1.3+opl-runtime-status-0.1.19+opl-studio-client-0.1.62+opl-superagent-0.1.22+opl-team-bots-0.1.22+opl-web-routes-0.1.21",
+    "composition_id": "opl-agy-native-0.1.29+opl-channel-weixin-0.3.3+opl-codex-agents-0.1.29+opl-codex-native-0.1.30+opl-dsh-tool-mcp-0.1.7+opl-flow-workbench-0.1.16+opl-framework-bridge-0.1.35+opl-host-core-0.1.50+opl-materials-space-0.1.31+opl-mcp-apps-0.1.22+opl-media-preview-0.1.3+opl-runtime-status-0.1.20+opl-studio-client-0.1.63+opl-superagent-0.1.23+opl-team-bots-0.1.23+opl-web-routes-0.1.21",
     "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
     "reload_mode": "renderer_reload"
   },
@@ -39,8 +39,8 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "d5694029c9a112431a45b5f456295ddba0f939c1",
-    "official_profile_digest": "sha256:1e94c8dfffc415684c5e1b7974e1239b53290b4a4fa782ba5352fbf5419e6be3"
+    "catalog_commit": "b0ae9888ae40ca3ccae68b778fd1ae45934b1553",
+    "official_profile_digest": "sha256:4ac7bfac8a60e91890e875d98017127faf75b6eaeba43c6e90174f473c2d42e6"
   },
   "android_carrier": {
     "display_version": "1.0.8",
@@ -61,5 +61,5 @@
     "mirror_base_path": "/app-releases/v1.0.8",
     "prerelease": false
   },
-  "channel_epoch": 13
+  "channel_epoch": 14
 }
