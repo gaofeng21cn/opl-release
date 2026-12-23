@@ -1,22 +1,22 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-23T06-03-51Z-fw0.7.8-da1727f",
-  "published_at": "2026-12-23T06:03:51Z",
+  "snapshot_id": "2026-12-23T13-26-50Z-fw0.7.9-dcd3395",
+  "published_at": "2026-12-23T13:26:50Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
-    "display_version": "1.0.9",
-    "updater_version": "1.0.9",
-    "shell_fingerprint": "sha256:85351c4dfb86d0edd880e92aab547fd121cc79ea26859676b19155acfde1b9a2",
-    "standard_release_tag": "v1.0.9",
-    "full_baseline_tag": "v1.0.9",
-    "mirror_base_path": "/app-releases/v1.0.9"
+    "display_version": "1.0.10",
+    "updater_version": "1.0.10",
+    "shell_fingerprint": "sha256:5cdba8280189a012e15ddca57581add9483f5332358ca157ea1ce2388c13c26d",
+    "standard_release_tag": "v1.0.10",
+    "full_baseline_tag": "v1.0.10",
+    "mirror_base_path": "/app-releases/v1.0.10"
   },
   "opl_base": {
-    "version": "0.7.8",
-    "commit": "ee479a96653bbbe0e622cd91900a87e048658ec2",
-    "archive_path": "/framework-releases/v0.7.8/one-person-lab-framework-0.7.8.tar.gz",
-    "sha256": "2c1ff9ca291fc88b1ddce2304b3c0924e377a1f603b4a51b65916b12384d49a2",
+    "version": "0.7.9",
+    "commit": "780794e8dbf80d6526af81b90feff1c22d1b6f67",
+    "archive_path": "/framework-releases/v0.7.9/one-person-lab-framework-0.7.9.tar.gz",
+    "sha256": "64705d4ea73377798dec34d8acb63173974d54a9ec62ac407c37e52602e8f7e0",
     "min_shell_abi": 1
   },
   "dsh_plugins": {
@@ -39,27 +39,27 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "da1727f2a6e0970f4e74390477276d68e25c9268",
-    "official_profile_digest": "sha256:e358d83e8c0ef59e534e54a9101e98967a97e19c716ce382c6b7cf5af18fcbaa"
+    "catalog_commit": "dcd3395e7153fca2c1b8f10d4d9bf3deb200aad2",
+    "official_profile_digest": "sha256:ff77317da30972860189d55d06ee9f9b2f8bd0f7656f368c66d592f0d947542c"
   },
   "android_carrier": {
-    "display_version": "1.0.9",
-    "release_tag": "v1.0.9",
+    "display_version": "1.0.10",
+    "release_tag": "v1.0.10",
     "apk_asset": "OnePersonLab-Android-arm64.apk",
-    "apk_sha256": "sha256:15201d84c4c286418688df850bfdada8db6fa016d41243f5b110cdcab6bc850f",
-    "mirror_base_path": "/app-releases/v1.0.9",
+    "apk_sha256": "sha256:97728d1b7575acea1a18f0fd60935b168b1468764b2e0248d1bee1bce5307518",
+    "mirror_base_path": "/app-releases/v1.0.10",
     "prerelease": false
   },
   "android_runtime": {
-    "studio_version": "1.0.9",
-    "release_tag": "v1.0.9",
-    "archive_asset": "opl-studio-android-1.0.9-linux-arm64.tar.zst",
-    "archive_sha256": "sha256:1a955bf5e2eecd1253443ef0b203b42b4e7287f54562facfc82ec7ac6ecdfa88",
-    "manifest_asset": "opl-studio-android-1.0.9-linux-arm64.tar.zst.json",
-    "signature_asset": "opl-studio-android-1.0.9-linux-arm64.tar.zst.json.sig",
+    "studio_version": "1.0.10",
+    "release_tag": "v1.0.10",
+    "archive_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst",
+    "archive_sha256": "sha256:33ac50b08fe0ffc2e013b67e629433d2624a341b3b7c497600d535134ffb6576",
+    "manifest_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst.json",
+    "signature_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst.json.sig",
     "signature_namespace": "opl-studio-android-runtime-v1",
-    "mirror_base_path": "/app-releases/v1.0.9",
+    "mirror_base_path": "/app-releases/v1.0.10",
     "prerelease": false
   },
-  "channel_epoch": 16
+  "channel_epoch": 17
 }
