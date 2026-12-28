@@ -1,16 +1,16 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-27T01-57-15Z-fw0.8.0-d379912",
-  "published_at": "2026-12-27T01:57:15Z",
+  "snapshot_id": "2026-12-28T02-25-45Z-fw0.8.0-84e8549",
+  "published_at": "2026-12-28T02:25:45Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
-    "display_version": "1.0.10",
-    "updater_version": "1.0.10",
+    "display_version": "1.0.11",
+    "updater_version": "1.0.11",
     "shell_fingerprint": "sha256:5cdba8280189a012e15ddca57581add9483f5332358ca157ea1ce2388c13c26d",
-    "standard_release_tag": "v1.0.10",
-    "full_baseline_tag": "v1.0.10",
-    "mirror_base_path": "/app-releases/v1.0.10"
+    "standard_release_tag": "v1.0.11",
+    "full_baseline_tag": "v1.0.11",
+    "mirror_base_path": "/app-releases/v1.0.11"
   },
   "opl_base": {
     "version": "0.8.0",
@@ -39,27 +39,27 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "d3799126c752c310328f97d977240fd8f67d15ea",
-    "official_profile_digest": "sha256:0641ba9211c4a2c780ac1fc7061e29c2d9954eac74a936c1245458b1adc8e9c4"
+    "catalog_commit": "84e854978b1450ea322977b9e5735fbdd1b193d0",
+    "official_profile_digest": "sha256:1b1bb82655a15fcbd72918385a8b680a0fa9280585bc5a8be84e5c3e71532b95"
   },
   "android_carrier": {
-    "display_version": "1.0.10",
-    "release_tag": "v1.0.10",
+    "display_version": "1.0.11",
+    "release_tag": "v1.0.11",
     "apk_asset": "OnePersonLab-Android-arm64.apk",
-    "apk_sha256": "sha256:97728d1b7575acea1a18f0fd60935b168b1468764b2e0248d1bee1bce5307518",
-    "mirror_base_path": "/app-releases/v1.0.10",
+    "apk_sha256": "sha256:9e1c0ad3981a3ade29b7562827f7afd55d35b92ca6046a8d9f15ba79cae6847a",
+    "mirror_base_path": "/app-releases/v1.0.11",
     "prerelease": false
   },
   "android_runtime": {
-    "studio_version": "1.0.10",
-    "release_tag": "v1.0.10",
-    "archive_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst",
-    "archive_sha256": "sha256:33ac50b08fe0ffc2e013b67e629433d2624a341b3b7c497600d535134ffb6576",
-    "manifest_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst.json",
-    "signature_asset": "opl-studio-android-1.0.10-linux-arm64.tar.zst.json.sig",
+    "studio_version": "1.0.11",
+    "release_tag": "v1.0.11",
+    "archive_asset": "opl-studio-android-1.0.11-linux-arm64.tar.zst",
+    "archive_sha256": "sha256:8c55cfc783d77cdf5fb2b6607361fe64d44371ac0f9c6049ef532def348585f5",
+    "manifest_asset": "opl-studio-android-1.0.11-linux-arm64.tar.zst.json",
+    "signature_asset": "opl-studio-android-1.0.11-linux-arm64.tar.zst.json.sig",
     "signature_namespace": "opl-studio-android-runtime-v1",
-    "mirror_base_path": "/app-releases/v1.0.10",
+    "mirror_base_path": "/app-releases/v1.0.11",
     "prerelease": false
   },
-  "channel_epoch": 21
+  "channel_epoch": 22
 }
