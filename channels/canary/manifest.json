@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-28T02-25-45Z-fw0.8.0-84e8549",
-  "published_at": "2026-12-28T02:25:45Z",
+  "snapshot_id": "2026-12-29T04-26-26Z-fw0.8.1-2f046a5",
+  "published_at": "2026-12-29T04:26:26Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.0.11",
@@ -13,10 +13,10 @@
     "mirror_base_path": "/app-releases/v1.0.11"
   },
   "opl_base": {
-    "version": "0.8.0",
-    "commit": "c4d3d8400fc7d8c95eab6a4df7763776438f7880",
-    "archive_path": "/framework-releases/v0.8.0/one-person-lab-framework-0.8.0.tar.gz",
-    "sha256": "780dd3425cb7c5a242ae9ab3e42a2bee1c644f559b57801431dd90bc94c4180f",
+    "version": "0.8.1",
+    "commit": "66bd59d07f65afe6a6cd063a806123cf684a7443",
+    "archive_path": "/framework-releases/v0.8.1/one-person-lab-framework-0.8.1.tar.gz",
+    "sha256": "be8f3f81105424abf0503cfef77e39a29b89cf0612081d2795077e6ffc584b31",
     "min_shell_abi": 1
   },
   "dsh_plugins": {
@@ -39,8 +39,8 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "84e854978b1450ea322977b9e5735fbdd1b193d0",
-    "official_profile_digest": "sha256:1b1bb82655a15fcbd72918385a8b680a0fa9280585bc5a8be84e5c3e71532b95"
+    "catalog_commit": "2f046a5a84dae38b181a0a6a38656e4ff305411b",
+    "official_profile_digest": "sha256:4f92cb14d2c3dbf7f5329154a23727fb2662cdaa97a4f690a7176492289316d3"
   },
   "android_carrier": {
     "display_version": "1.0.11",
@@ -61,5 +61,5 @@
     "mirror_base_path": "/app-releases/v1.0.11",
     "prerelease": false
   },
-  "channel_epoch": 22
+  "channel_epoch": 23
 }
