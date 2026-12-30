@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-29T04-26-26Z-fw0.8.1-2f046a5",
-  "published_at": "2026-12-29T04:26:26Z",
+  "snapshot_id": "2026-12-30T03-03-04Z-fw0.8.1-e9e69ff",
+  "published_at": "2026-12-30T03:03:04Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.0.11",
@@ -39,8 +39,8 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "2f046a5a84dae38b181a0a6a38656e4ff305411b",
-    "official_profile_digest": "sha256:4f92cb14d2c3dbf7f5329154a23727fb2662cdaa97a4f690a7176492289316d3"
+    "catalog_commit": "e9e69fff156e81b3f97bd771747f0b5b0e804095",
+    "official_profile_digest": "sha256:67956e0ff6fd9f09fd2f1fa331b3350c4010fdba635cde8797f9538dfc41479f"
   },
   "android_carrier": {
     "display_version": "1.0.11",
@@ -61,5 +61,5 @@
     "mirror_base_path": "/app-releases/v1.0.11",
     "prerelease": false
   },
-  "channel_epoch": 23
+  "channel_epoch": 24
 }
