@@ -32,7 +32,8 @@ concurrency:
 jobs:
   select-snapshot:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_WEEKLY_STABLE_TRAIN == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       should_promote: ${{ steps.plan.outputs.should_promote }}
       snapshot_id: ${{ steps.plan.outputs.snapshot_id }}
@@ -88,7 +89,7 @@ jobs:
     name: Gate 1-3 Delegated Clean-VM & Live 7-Surface UI Atlas
     needs: [select-snapshot]
     if: needs.select-snapshot.outputs.should_promote == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,7 +239,8 @@ jobs:
     name: Same-Digest Atomic Promotion to Stable
     needs: [select-snapshot, qualify-clean-vm-and-ui-atlas]
     if: needs.select-snapshot.outputs.should_promote == 'true' && needs.qualify-clean-vm-and-ui-atlas.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: write
     steps:
@@ -314,7 +316,8 @@ jobs:
       && needs.promote-stable.result == 'success'
       && ((github.event_name == 'schedule' && vars.ENABLE_WEEKLY_INSTALLER_REFRESH == 'true')
         || inputs.refresh_installers)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
