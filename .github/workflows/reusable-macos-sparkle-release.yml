@@ -147,7 +147,7 @@ jobs:
           path: .opl-release-toolchain
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -331,6 +331,7 @@ jobs:
             dist/appcast.xml
             dist/release-notes.md
             dist/release-notes-receipt.json
+          retention-days: 14
           if-no-files-found: error
 
       - name: Emit standard opl.release-receipt.v1 artifact
@@ -368,6 +369,7 @@ jobs:
           name: opl-release-receipt-${{ inputs.subject_id }}-${{ inputs.lane }}-${{ github.run_id }}
           path: ${{ runner.temp }}/release-receipt.json
           overwrite: true
+          retention-days: 14
           if-no-files-found: error
 
       - name: Remove temporary Apple credentials and toolchain checkout

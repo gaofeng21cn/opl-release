@@ -48,7 +48,9 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
                 'control-daily-releases.yml',
                 'reusable-emit-receipt.yml',
                 'reusable-macos-sparkle-release.yml',
+                'reusable-node-ci.yml',
                 'reusable-prepare-release.yml',
+                'reusable-python-ci.yml',
                 'weekly-promote-stable.yml',
             ],
         )

@@ -1,0 +1,86 @@
+name: Reusable Python CI
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label (defaults to ubuntu-slim for fast low-cost checks)
+        required: false
+        default: ubuntu-slim
+        type: string
+      python-version:
+        description: Python version
+        required: false
+        default: '3.12'
+        type: string
+      working-directory:
+        description: Optional working directory relative to repo root
+        required: false
+        default: '.'
+        type: string
+      enable-uv:
+        description: Install astral-sh/setup-uv with caching
+        required: false
+        default: true
+        type: boolean
+      install-command:
+        description: Optional dependency installation shell command
+        required: false
+        default: ''
+        type: string
+      test-command:
+        description: Verification and test shell command
+        required: true
+        type: string
+      timeout-minutes:
+        description: Job timeout in minutes
+        required: false
+        default: 10
+        type: number
+      fetch-depth:
+        description: Git checkout depth
+        required: false
+        default: 1
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.fetch-depth }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Set up uv cache
+        if: inputs.enable-uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        if: inputs.install-command != ''
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -euo pipefail -c "$INSTALL_COMMAND"
+
+      - name: Run verification
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"
