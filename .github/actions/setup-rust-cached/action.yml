@@ -1,0 +1,26 @@
+name: Setup Rust Cache
+description: Cache Cargo registry and target directories using Swatinem/rust-cache pinned by SHA.
+
+inputs:
+  workspaces:
+    description: Newline-separated workspace/target mappings for Swatinem/rust-cache
+    required: false
+    default: '. -> target'
+  key:
+    description: Optional extra cache key qualifier
+    required: false
+    default: ''
+  save-if:
+    description: Condition string controlling when the cache is saved
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Rust build artifacts
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.workspaces }}
+        key: ${{ inputs.key }}
+        save-if: ${{ inputs.save-if }}

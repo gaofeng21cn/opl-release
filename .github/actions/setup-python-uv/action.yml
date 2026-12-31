@@ -1,0 +1,30 @@
+name: Setup Python and uv (Cached)
+description: Set up Python and astral-sh/uv with lockfile-anchored caching for OPL workflows.
+
+inputs:
+  python-version:
+    description: Python version to install
+    required: false
+    default: '3.12'
+  enable-cache:
+    description: Enable uv global cache restoration and saving
+    required: false
+    default: 'true'
+  cache-dependency-glob:
+    description: Optional glob for dependency lockfiles anchoring the uv cache
+    required: false
+    default: '**/uv.lock'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: ${{ inputs.enable-cache }}
+        cache-dependency-glob: ${{ inputs.cache-dependency-glob }}

@@ -48,4 +48,5 @@ jobs:
         with:
           name: opl-release-prepare-result-${{ github.run_id }}
           path: ${{ runner.temp }}/prepare-result.json
+          retention-days: 14
           if-no-files-found: warn
