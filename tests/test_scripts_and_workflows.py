@@ -46,6 +46,8 @@ class ScriptsAndWorkflowsTests(unittest.TestCase):
                 'assemble-canary-snapshot.yml',
                 'ci.yml',
                 'control-daily-releases.yml',
+                'reusable-cleanup-pr-caches.yml',
+                'reusable-dependabot-automerge.yml',
                 'reusable-emit-receipt.yml',
                 'reusable-macos-sparkle-release.yml',
                 'reusable-node-ci.yml',

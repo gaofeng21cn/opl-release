@@ -1,0 +1,221 @@
+name: Reusable Dependabot Auto-Merge
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label string (e.g. ubuntu-slim) or JSON array string for self-hosted runners
+        required: false
+        default: 'ubuntu-slim'
+        type: string
+      pr_number:
+        description: Optional PR number when triggered by pull_request_target
+        required: false
+        default: ''
+        type: string
+      head_sha:
+        description: Head commit SHA of the Dependabot PR
+        required: false
+        default: ''
+        type: string
+      wait_for_checks:
+        description: Poll until all non-automerge check runs and statuses complete successfully
+        required: false
+        default: true
+        type: boolean
+
+permissions: {}
+
+jobs:
+  automerge:
+    name: Dependabot Auto-Merge (patch/minor)
+    runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER_INPUT: ${{ inputs.pr_number }}
+      HEAD_SHA_INPUT: ${{ inputs.head_sha }}
+      WAIT_FOR_CHECKS: ${{ inputs.wait_for_checks }}
+      CURRENT_WORKFLOW: ${{ github.workflow }}
+      CURRENT_RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Evaluate semver safety, verify checks, and merge Dependabot PR
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys, time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          pr_input = os.environ.get("PR_NUMBER_INPUT", "").strip()
+          head_sha = os.environ.get("HEAD_SHA_INPUT", "").strip()
+          wait_for_checks = os.environ.get("WAIT_FOR_CHECKS", "true").lower() == "true"
+          current_workflow = os.environ.get("CURRENT_WORKFLOW", "").lower()
+
+          def gh_api(path):
+              p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+              if p.returncode != 0:
+                  print(f"::notice::gh api {path} failed: {p.stderr.strip()[:200]}")
+                  return None
+              return json.loads(p.stdout)
+
+          # 1. Resolve PR
+          pr = None
+          if pr_input.isdigit():
+              pr = gh_api(f"repos/{repo}/pulls/{pr_input}")
+          elif head_sha:
+              pulls = gh_api(f"repos/{repo}/pulls?state=open&per_page=100") or []
+              for item in pulls:
+                  if (item.get("head") or {}).get("sha") == head_sha:
+                      pr = item
+                      break
+          if not pr:
+              print("::notice::No matching open Dependabot PR found; skipping.")
+              sys.exit(0)
+
+          pr_num = pr["number"]
+          login = ((pr.get("user") or {}).get("login") or "").lower()
+          if pr.get("state") != "open" or pr.get("draft"):
+              print(f"::notice::PR #{pr_num} is not open/ready; skipping.")
+              sys.exit(0)
+          if login not in ("dependabot[bot]", "app/dependabot", "dependabot"):
+              print(f"::notice::PR #{pr_num} author {login!r} is not dependabot; skipping.")
+              sys.exit(0)
+
+          head_sha = head_sha or (pr.get("head") or {}).get("sha", "")
+          title = pr.get("title") or ""
+          body = pr.get("body") or ""
+
+          # 2. Semver safety gate: block major upgrades and 0.x -> 0.y breaking bumps
+          semver_re = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$")
+          sha_re = re.compile(r"^[0-9a-f]{7,40}$", re.I)
+
+          def is_breaking_bump(old_v, new_v):
+              old_v = old_v.strip("`'\" ,.;:)")
+              new_v = new_v.strip("`'\" ,.;:)")
+              if sha_re.fullmatch(old_v) or sha_re.fullmatch(new_v):
+                  return False
+              m1, m2 = semver_re.match(old_v), semver_re.match(new_v)
+              if not (m1 and m2):
+                  # Non-semver (e.g. Docker digest or named ref): allow only if digest-like
+                  if old_v.startswith("sha256:") or new_v.startswith("sha256:"):
+                      return False
+                  return False
+              maj1, min1 = int(m1.group(1)), int(m1.group(2))
+              maj2, min2 = int(m2.group(1)), int(m2.group(2))
+              if maj2 != maj1:
+                  return True
+              if maj1 == 0 and min2 != min1:
+                  return True
+              return False
+
+          pair_patterns = [
+              re.compile(r"\bfrom\s+[`'\"]?([v0-9a-zA-Z.:+-]+)[`'\"]?\s+to\s+[`'\"]?([v0-9a-zA-Z.:+-]+)[`'\"]?", re.I),
+              re.compile(r"\bUpdates\s+\S+\s+from\s+([v0-9a-zA-Z.:+-]+)\s+to\s+([v0-9a-zA-Z.:+-]+)", re.I),
+          ]
+          texts = [title]
+          # Dependabot PR bodies list grouped updates under "Updates `pkg` from X to Y"
+          for line in body.splitlines():
+              if "from " in line.lower() and " to " in line.lower():
+                  texts.append(line)
+
+          commits = gh_api(f"repos/{repo}/pulls/{pr_num}/commits?per_page=50") or []
+          for c in commits:
+              msg = ((c.get("commit") or {}).get("message") or "")
+              for line in msg.splitlines():
+                  if "from " in line.lower() and " to " in line.lower():
+                      texts.append(line)
+
+          checked_pairs = []
+          for txt in texts:
+              for pat in pair_patterns:
+                  for m in pat.finditer(txt):
+                      old_v, new_v = m.group(1), m.group(2)
+                      checked_pairs.append((old_v, new_v))
+                      if is_breaking_bump(old_v, new_v):
+                          print(f"::notice::PR #{pr_num} includes major/0.x bump ({old_v} -> {new_v}); leaving for manual review.")
+                          sys.exit(0)
+
+          print(f"Semver gate passed for PR #{pr_num} ({title}); checked {len(checked_pairs)} version pair(s).")
+
+          # 3. Wait for all other checks to finish green
+          def check_status():
+              cr = gh_api(f"repos/{repo}/commits/{head_sha}/check-runs?per_page=100") or {}
+              cs = gh_api(f"repos/{repo}/commits/{head_sha}/status") or {}
+              runs = []
+              for r in cr.get("check_runs") or []:
+                  name = (r.get("name") or "").lower()
+                  app_slug = ((r.get("app") or {}).get("slug") or "").lower()
+                  if "dependabot auto-merge" in name or (current_workflow and current_workflow in name):
+                      continue
+                  if "auto-merge" in name and app_slug == "github-actions":
+                      continue
+                  runs.append((r.get("name", "?"), r.get("status", ""), r.get("conclusion") or ""))
+              statuses = []
+              for s in cs.get("statuses") or []:
+                  ctx = (s.get("context") or "").lower()
+                  if "auto-merge" in ctx:
+                      continue
+                  statuses.append((s.get("context", "?"), s.get("state", "")))
+              return runs, statuses
+
+          if wait_for_checks:
+              deadline = time.time() + 12 * 60
+              # Give sibling workflows a brief moment to register
+              time.sleep(10)
+              saw_any = False
+              while time.time() < deadline:
+                  runs, statuses = check_status()
+                  if runs or statuses:
+                      saw_any = True
+                      bad_run = [x for x in runs if x[1] == "completed" and x[2] not in ("success", "skipped", "neutral")]
+                      bad_st = [x for x in statuses if x[1] in ("failure", "error")]
+                      if bad_run or bad_st:
+                          print(f"::notice::PR #{pr_num} has failing checks (runs={bad_run}, statuses={bad_st}); skipping merge.")
+                          sys.exit(0)
+                      pending_run = [x for x in runs if x[1] != "completed"]
+                      pending_st = [x for x in statuses if x[1] == "pending"]
+                      if not pending_run and not pending_st:
+                          print(f"All checks green for PR #{pr_num}: {len(runs)} check-runs, {len(statuses)} statuses.")
+                          break
+                  elif time.time() + 60 > deadline and not saw_any:
+                      break
+                  time.sleep(15)
+              else:
+                  print(f"::notice::Timed out waiting for checks on PR #{pr_num}; skipping merge.")
+                  sys.exit(0)
+              if not saw_any:
+                  print(f"::notice::No non-automerge checks registered for PR #{pr_num}; refusing blind merge.")
+                  sys.exit(0)
+          else:
+              runs, statuses = check_status()
+              bad_run = [x for x in runs if x[1] == "completed" and x[2] not in ("success", "skipped", "neutral")]
+              bad_st = [x for x in statuses if x[1] in ("failure", "error")]
+              if bad_run or bad_st:
+                  print(f"::notice::PR #{pr_num} has failing checks (runs={bad_run}, statuses={bad_st}); skipping merge.")
+                  sys.exit(0)
+
+          # 4. Merge (squash + delete branch; fallback to --auto if protected)
+          m = subprocess.run(
+              ["gh", "pr", "merge", str(pr_num), "--repo", repo, "--squash", "--delete-branch"],
+              capture_output=True, text=True
+          )
+          if m.returncode == 0:
+              print(f"Merged Dependabot PR #{pr_num} successfully.")
+              sys.exit(0)
+          print(f"Direct merge returned rc={m.returncode}: {m.stderr.strip()[:200]}; trying --auto...")
+          a = subprocess.run(
+              ["gh", "pr", "merge", str(pr_num), "--repo", repo, "--auto", "--squash", "--delete-branch"],
+              capture_output=True, text=True
+          )
+          if a.returncode == 0:
+              print(f"Enabled auto-merge for Dependabot PR #{pr_num}.")
+              sys.exit(0)
+          print(f"::warning::Could not merge PR #{pr_num}: {a.stderr.strip()[:250]}")
+          sys.exit(0)
+          PY
