@@ -313,6 +313,7 @@ jobs:
             --bundle-id "$BUNDLE_ID"
             --expected-version "$expected_version"
             --expected-feed-url "$EXPECTED_FEED_URL"
+            --expected-repo "$GITHUB_REPOSITORY"
             --verify-binaries "$VERIFY_BINARIES"
             --require-appcast
           )

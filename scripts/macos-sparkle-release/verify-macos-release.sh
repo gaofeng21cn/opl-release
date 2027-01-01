@@ -10,6 +10,7 @@ EXPECTED_BUNDLE_ID=""
 EXPECTED_DISPLAY_NAME=""
 EXPECTED_VERSION=""
 EXPECTED_FEED_URL=""
+EXPECTED_REPO=""
 VERIFY_BINARIES=""
 REQUIRE_APPCAST=0
 
@@ -49,6 +50,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --expected-feed-url)
       EXPECTED_FEED_URL="$2"
+      shift 2
+      ;;
+    --expected-repo)
+      EXPECTED_REPO="$2"
       shift 2
       ;;
     --verify-binaries)
@@ -214,11 +219,12 @@ if [[ "$REQUIRE_APPCAST" == "1" || -f "$APPCAST_PATH" ]]; then
     exit 1
   fi
   DMG_LENGTH="$(stat -f%z "$DMG_PATH")"
-  python3 - "$APPCAST_PATH" "$ACTUAL_VERSION" "$ACTUAL_BUILD" "$DMG_LENGTH" "${DMG_PATH:t}" <<'PY'
+  python3 - "$APPCAST_PATH" "$ACTUAL_VERSION" "$ACTUAL_BUILD" "$DMG_LENGTH" "${DMG_PATH:t}" "$EXPECTED_REPO" "$EXPECTED_FEED_URL" <<'PY'
+import re
 import sys
 import xml.etree.ElementTree as ET
 
-appcast_path, version, build, dmg_length, dmg_name = sys.argv[1:6]
+appcast_path, version, build, dmg_length, dmg_name, expected_repo, expected_feed_url = sys.argv[1:8]
 sparkle_ns = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ns = {"sparkle": sparkle_ns}
 
@@ -238,10 +244,22 @@ if item.findtext("sparkle:hardwareRequirements", namespaces=ns):
 enclosure = item.find("enclosure")
 if enclosure is None:
     raise SystemExit("appcast item is missing enclosure")
-expected_suffix = f"/releases/download/v{version}/{dmg_name}"
 url = enclosure.attrib.get("url", "")
-if not url.startswith("https://github.com/") or not url.endswith(expected_suffix):
-    raise SystemExit(f"Unexpected appcast enclosure URL: {url}")
+repo_pin = expected_repo.strip()
+if not repo_pin:
+    m_feed = re.match(r"^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/", expected_feed_url.strip())
+    if m_feed:
+        repo_pin = m_feed.group(1)
+if repo_pin:
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_pin):
+        raise SystemExit(f"Invalid expected GitHub repository: {repo_pin!r}")
+    expected_url = f"https://github.com/{repo_pin}/releases/download/v{version}/{dmg_name}"
+    if url != expected_url:
+        raise SystemExit(f"Appcast enclosure URL mismatch: expected {expected_url}, got {url}")
+else:
+    pattern = rf"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/v{re.escape(version)}/{re.escape(dmg_name)}$"
+    if not re.fullmatch(pattern, url):
+        raise SystemExit(f"Unexpected appcast enclosure URL: {url}")
 if enclosure.attrib.get("length") != dmg_length:
     raise SystemExit("appcast enclosure length does not match DMG size")
 if not enclosure.attrib.get(f"{{{sparkle_ns}}}edSignature"):

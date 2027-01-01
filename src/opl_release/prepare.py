@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from .common import ReleaseError, gh, git, run, version_tuple
+from .common import ReleaseError, gh, git, opl_semver_rank_key, run, version_tuple
 from .config import load_release_config_from_dir
 from .probes import probe_channel
 from .versioning import next_semantic_version, read_declared_version, update_version_files
@@ -50,7 +50,11 @@ def plan_candidate(root: Path, cfg: dict, published: dict | None) -> dict:
             raise ReleaseError('Published source commit is not an ancestor of main')
         if not delivery_changed(root, published['source_commit'], cfg.get('delivery_paths', [])):
             return {'status': 'unchanged', 'version': pub_version, 'source_commit': published['source_commit']}
-        if version_tuple(current) < version_tuple(pub_version):
+        cur_rank = opl_semver_rank_key(current)
+        pub_rank = opl_semver_rank_key(pub_version)
+        if cur_rank is None or pub_rank is None:
+            raise ReleaseError(f'Invalid version for comparison: current={current!r} published={pub_version!r}')
+        if cur_rank < pub_rank:
             raise ReleaseError('Declared version regresses the published channel')
         if current == pub_version:
             subjects = commit_subjects_since(root, published['source_commit'], cfg.get('delivery_paths', []))

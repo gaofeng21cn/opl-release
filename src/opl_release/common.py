@@ -350,6 +350,35 @@ def validate_pathspec(root: Path | str, spec: str) -> None:
     safe_path(root, spec)
 
 
+_SEMVER_RANK_RE = re.compile(
+    r'^(?:android-runtime-|android-|framework-)?v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$'
+)
+
+
+def opl_semver_rank_key(
+    raw: str,
+) -> tuple[int, int, int, int, int, tuple[tuple[int, int | str], ...]] | None:
+    """Return an OPL Epoch-1-aware SemVer 2.0.0 comparison key, or None if invalid.
+
+    Epoch 1 (unified SemVer major 1..19) outranks Epoch 0 (0.x and legacy calendar 20+ releases).
+    """
+    if not isinstance(raw, str):
+        return None
+    match = _SEMVER_RANK_RE.fullmatch(raw.strip())
+    if not match:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    epoch = 1 if 1 <= major < 20 else 0
+    pre_raw = match.group(4)
+    if not pre_raw:
+        return (epoch, major, minor, patch, 1, ())
+    parts = pre_raw.split('.')
+    if any(not part for part in parts):
+        return None
+    pre_key = tuple((0, int(part)) if part.isdigit() else (1, part.lower()) for part in parts)
+    return (epoch, major, minor, patch, 0, pre_key)
+
+
 def version_tuple(value: str) -> tuple[int, int, int]:
     if not isinstance(value, str) or not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', value):
         raise ReleaseError(f'Expected stable SemVer: {value!r}')
