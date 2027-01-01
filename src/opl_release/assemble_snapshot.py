@@ -12,7 +12,7 @@ import tempfile
 from typing import Any, Callable
 
 from .channels import promote_channel, publish_channel_snapshot, validate_channel_manifest
-from .common import ReleaseError, read_json
+from .common import ReleaseError, opl_semver_rank_key, read_json
 
 ANDROID_APK_ASSET = 'OnePersonLab-Android-arm64.apk'
 ANDROID_RUNTIME_ARCHIVE_RE = re.compile(r'^opl-studio-android-(.+)-linux-arm64\.tar\.zst$')
@@ -71,33 +71,6 @@ def _resolve_tag_commit(repo: str, tag: str) -> str:
 
 _FRAMEWORK_TAG_RE = re.compile(r'^(?:framework-)?v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$')
 _ANDROID_TAG_RE = re.compile(r'^(?:android-)?v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$')
-_SEMVER_RANK_RE = re.compile(
-    r'^(?:android-runtime-|android-|framework-)?v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$'
-)
-
-
-def opl_semver_rank_key(
-    raw: str,
-) -> tuple[int, int, int, int, int, tuple[tuple[int, int | str], ...]] | None:
-    """Return an OPL Epoch-1-aware SemVer 2.0.0 comparison key, or None if invalid.
-
-    Epoch 1 (unified SemVer major 1..19) outranks Epoch 0 (0.x and legacy calendar 20+ releases).
-    """
-    if not isinstance(raw, str):
-        return None
-    match = _SEMVER_RANK_RE.fullmatch(raw.strip())
-    if not match:
-        return None
-    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
-    epoch = 1 if 1 <= major < 20 else 0
-    pre_raw = match.group(4)
-    if not pre_raw:
-        return (epoch, major, minor, patch, 1, ())
-    parts = pre_raw.split('.')
-    if any(not part for part in parts):
-        return None
-    pre_key = tuple((0, int(part)) if part.isdigit() else (1, part.lower()) for part in parts)
-    return (epoch, major, minor, patch, 0, pre_key)
 
 
 def parse_framework_release_tag(tag: str) -> str | None:
@@ -442,6 +415,7 @@ def assemble_canary_snapshot(
             'agy_cli': {'version': '1.5.24', 'fallback_harness': 'embedded_gemini_l2'},
         },
         'catalog_snapshot': {
+            'schema_track': 'v2_release',
             'index_path': '/catalog/catalog-index.json',
             'catalog_commit': live['catalog_commit'],
             'official_profile_digest': live['official_profile_digest'],

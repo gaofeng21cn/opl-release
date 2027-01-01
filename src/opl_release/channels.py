@@ -109,6 +109,14 @@ def _validate_optional_android_blocks(payload: dict[str, Any]) -> None:
             raise ReleaseError('android_runtime.prerelease must be a boolean when present')
 
 
+def _is_android_prerelease_block(block: Any) -> bool:
+    return isinstance(block, dict) and (
+        block.get('prerelease') is True
+        or '-' in str(block.get('display_version') or block.get('studio_version') or '')
+        or '-' in str(block.get('release_tag') or '').removeprefix('android-runtime-').removeprefix('android-')
+    )
+
+
 def validate_channel_manifest(payload: Any, *, expected_channel: str | None = None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ReleaseError('Channel manifest must be a JSON object')
@@ -144,6 +152,10 @@ def validate_channel_manifest(payload: Any, *, expected_channel: str | None = No
     if not isinstance(engines, dict) or 'codex_cli' not in engines or 'agy_cli' not in engines:
         raise ReleaseError('runtime_engines must declare both codex_cli and agy_cli')
     _validate_optional_android_blocks(payload)
+    if channel == 'stable':
+        for android_key in ('android_carrier', 'android_runtime'):
+            if _is_android_prerelease_block(payload.get(android_key)):
+                raise ReleaseError(f'Stable channel must not include prerelease {android_key} block')
     return payload
 
 
@@ -435,18 +447,9 @@ def promote_channel(
         promoted_doc.pop('rolled_back_from', None)
         if target_channel == 'stable':
             for android_key in ('android_carrier', 'android_runtime'):
-                block = promoted_doc.get(android_key)
-                is_pre = (
-                    isinstance(block, dict)
-                    and (
-                        block.get('prerelease') is True
-                        or '-' in str(block.get('display_version') or block.get('studio_version') or '')
-                        or '-' in str(block.get('release_tag') or '').removeprefix('android-runtime-').removeprefix('android-')
-                    )
-                )
-                if is_pre:
+                if _is_android_prerelease_block(promoted_doc.get(android_key)):
                     prev_block = prev_doc.get(android_key)
-                    if isinstance(prev_block, dict) and prev_block.get('prerelease') is not True:
+                    if isinstance(prev_block, dict) and not _is_android_prerelease_block(prev_block):
                         promoted_doc[android_key] = prev_block
                     else:
                         promoted_doc.pop(android_key, None)
