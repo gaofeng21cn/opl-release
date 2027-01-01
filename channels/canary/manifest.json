@@ -1,8 +1,8 @@
 {
   "schema": "opl_channel_manifest.v1",
   "channel": "canary",
-  "snapshot_id": "2026-12-31T03-08-11Z-fw0.8.1-8967e95",
-  "published_at": "2026-12-31T03:08:11Z",
+  "snapshot_id": "2027-01-01T03-17-55Z-fw0.8.1-fbe97e6",
+  "published_at": "2027-01-01T03:17:55Z",
   "min_shell_abi": 1,
   "desktop_carrier": {
     "display_version": "1.1.0",
@@ -20,7 +20,7 @@
     "min_shell_abi": 1
   },
   "dsh_plugins": {
-    "composition_id": "opl-agy-native-0.1.30+opl-channel-weixin-0.3.4+opl-codex-agents-0.1.30+opl-codex-native-0.1.31+opl-dsh-tool-mcp-0.1.8+opl-flow-workbench-0.1.18+opl-framework-bridge-0.1.36+opl-host-core-0.1.51+opl-materials-space-0.1.33+opl-mcp-apps-0.1.24+opl-media-preview-0.1.4+opl-runtime-status-0.1.22+opl-studio-client-0.1.65+opl-superagent-0.1.25+opl-team-bots-0.1.25+opl-web-routes-0.1.22",
+    "composition_id": "opl-agy-native-0.1.30+opl-channel-weixin-0.3.4+opl-codex-agents-0.1.30+opl-codex-native-0.1.31+opl-dsh-tool-mcp-0.1.8+opl-flow-workbench-0.1.18+opl-framework-bridge-0.1.36+opl-host-core-0.1.51+opl-materials-space-0.1.33+opl-mcp-apps-0.1.24+opl-media-preview-0.1.4+opl-runtime-status-0.1.22+opl-studio-client-0.1.66+opl-superagent-0.1.25+opl-team-bots-0.1.25+opl-web-routes-0.1.22",
     "manifest_path": "/dsh-plugins/dsh-plugin-index.json",
     "reload_mode": "renderer_reload"
   },
@@ -39,8 +39,8 @@
   },
   "catalog_snapshot": {
     "index_path": "/catalog/catalog-index.json",
-    "catalog_commit": "8967e95ac55d747fdc2fb42174572f939e3f0ac3",
-    "official_profile_digest": "sha256:4c49199cc3943473e25959a0da5f45cb59b77310b610dd7a75e8fec3793d287a"
+    "catalog_commit": "fbe97e636bc22f4c9856012e99a2a4a611a6540c",
+    "official_profile_digest": "sha256:01739a06ea2387f304053ec86e7fbe7f3827b032bb8d50ffd3c3318b68deb593"
   },
   "android_carrier": {
     "display_version": "1.1.0",
@@ -61,5 +61,5 @@
     "mirror_base_path": "/app-releases/v1.1.0",
     "prerelease": false
   },
-  "channel_epoch": 25
+  "channel_epoch": 26
 }
