@@ -26,7 +26,7 @@ concurrency:
 jobs:
   inventory:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.ENABLE_DAILY_CONTROL == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read
@@ -78,7 +78,7 @@ jobs:
   prepare:
     needs: inventory
     name: ${{ matrix.subject.subject_id }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -157,7 +157,7 @@ jobs:
     needs: inventory
     if: github.event_name == 'schedule' && needs.inventory.outputs.dispatch_subjects != '[]'
     name: Dispatch ${{ matrix.subject.subject_id }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read

@@ -1,0 +1,38 @@
+name: Reusable Cleanup PR Caches
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        description: Pull request number whose merge-ref Actions caches should be purged
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Delete closed PR Actions caches
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ inputs.pr_number }}
+    steps:
+      - name: Delete caches scoped to refs/pull/${PR_NUMBER}/merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid PR number: $PR_NUMBER"
+            exit 0
+          fi
+          REF="refs/pull/${PR_NUMBER}/merge"
+          echo "Cleaning Actions caches for ${GITHUB_REPOSITORY} ref=${REF}"
+          if output="$(gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${REF}" 2>&1)"; then
+            echo "$output"
+          else
+            echo "::notice::No caches deleted for ${REF}: ${output}"
+          fi
