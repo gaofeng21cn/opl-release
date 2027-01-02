@@ -42,36 +42,25 @@ class SchemaAndFleetTests(unittest.TestCase):
             doc = json.loads((ROOT / 'schemas' / name).read_text(encoding='utf-8'))
             self.assertIn('properties', doc)
 
-    def test_legacy_product_and_package_configs_normalize_cleanly(self):
-        fw_legacy = {
-            'schema_version': 'opl.product-release.v1',
-            'product_id': 'example-core',
-            'repository': 'gaofeng21cn/example-core',
-            'strategy': 'daily_patch',
-            'trigger': 'tag',
-            'publisher_workflow': 'publish-core.yml',
-            'channel': {'kind': 'framework_oci'},
-            'version_file': {'path': 'package.json', 'kind': 'json'},
-            'release_paths': ['packages'],
-        }
-        norm_fw = normalize_release_config(fw_legacy)
-        self.assertEqual(norm_fw['schema_version'], 'opl.release.v1')
-        self.assertEqual(norm_fw['lanes'][0]['channel']['kind'], 'oci')
-        self.assertEqual(norm_fw['lanes'][0]['channel']['repository'], 'gaofeng21cn/example-core-framework')
+    def test_rejects_legacy_and_unsupported_release_configs(self):
+        for bad in (
+            {'schema_version': 'opl.product-release.v1', 'product_id': 'example-core'},
+            {'strategy': 'daily_patch', 'release_paths': ['skills']},
+        ):
+            with self.assertRaisesRegex(Exception, 'Unsupported release schema version'):
+                normalize_release_config(bad)
 
-        pkg_legacy = {
-            'strategy': 'daily_patch',
-            'release_paths': ['skills'],
-            'release_workflows': ['native.yml'],
-        }
-        norm_pkg = normalize_release_config(
-            pkg_legacy,
-            fallback_subject_id='sample-pkg',
-            fallback_repository='gaofeng21cn/sample-pkg',
-        )
-        self.assertEqual(norm_pkg['kind'], 'package')
-        self.assertEqual(norm_pkg['lanes'][0]['channel']['kind'], 'oci')
-        self.assertEqual(norm_pkg['lanes'][1]['workflow'], 'native.yml')
+        with self.assertRaisesRegex(Exception, 'Unsupported channel kind'):
+            normalize_release_config({
+                'schema_version': 'opl.release.v1',
+                'subject_id': 'example-core',
+                'kind': 'product',
+                'repository': 'gaofeng21cn/example-core',
+                'schedule': 'daily_patch',
+                'lanes': [
+                    {'lane': 'stable', 'workflow': 'publish-core.yml', 'primary': True, 'channel': {'kind': 'framework_oci'}},
+                ],
+            })
 
     def test_owner_dispatch_can_coexist_with_daily_patch_on_an_observed_lane(self):
         cfg = normalize_release_config({

@@ -12,56 +12,34 @@ import tempfile
 from typing import Any, Callable
 
 from .channels import promote_channel, publish_channel_snapshot, validate_channel_manifest
-from .common import ReleaseError, opl_semver_rank_key, read_json
+from .common import ReleaseError, gh, opl_semver_rank_key, read_json, run
 
 ANDROID_APK_ASSET = 'OnePersonLab-Android-arm64.apk'
 ANDROID_RUNTIME_ARCHIVE_RE = re.compile(r'^opl-studio-android-(.+)-linux-arm64\.tar\.zst$')
 ANDROID_RUNTIME_SIGNATURE_NAMESPACE = 'opl-studio-android-runtime-v1'
 
 
-def _gh_json(endpoint: str) -> Any:
-    res = subprocess.run(
-        ['gh', 'api', endpoint],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        raise ReleaseError(f'GitHub API {endpoint} failed: {res.stderr.strip()}')
-    return json.loads(res.stdout)
-
-
-def _gh_release_asset_json(repo: str, tag: str, asset_name: str) -> Any:
-    with tempfile.TemporaryDirectory(prefix='opl-asm-') as td:
-        res = subprocess.run(
-            ['gh', 'release', 'download', tag, '--repo', repo, '--pattern', asset_name, '--dir', td, '--clobber'],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode != 0:
-            raise ReleaseError(f'Failed to download {asset_name} from {repo}@{tag}: {res.stderr.strip()}')
-        return read_json(Path(td) / asset_name)
-
-
 def _gh_release_asset_text(repo: str, tag: str, asset_name: str) -> str:
-    with tempfile.TemporaryDirectory(prefix='opl-asm-txt-') as td:
-        res = subprocess.run(
+    with tempfile.TemporaryDirectory(prefix='opl-asm-') as td:
+        res = run(
             ['gh', 'release', 'download', tag, '--repo', repo, '--pattern', asset_name, '--dir', td, '--clobber'],
-            capture_output=True,
-            text=True,
             check=False,
+            timeout=60,
         )
         if res.returncode != 0:
             raise ReleaseError(f'Failed to download {asset_name} from {repo}@{tag}: {res.stderr.strip()}')
         return (Path(td) / asset_name).read_text(encoding='utf-8')
 
 
+def _gh_release_asset_json(repo: str, tag: str, asset_name: str) -> Any:
+    return json.loads(_gh_release_asset_text(repo, tag, asset_name))
+
+
 def _resolve_tag_commit(repo: str, tag: str) -> str:
-    ref = _gh_json(f'repos/{repo}/git/ref/tags/{tag}')
+    ref = gh(f'repos/{repo}/git/ref/tags/{tag}')
     obj = ref.get('object') or {}
     while obj.get('type') == 'tag':
-        tag_obj = _gh_json(f"repos/{repo}/git/tags/{obj['sha']}")
+        tag_obj = gh(f"repos/{repo}/git/tags/{obj['sha']}")
         obj = tag_obj.get('object') or {}
     sha = str(obj.get('sha') or '')
     if len(sha) != 40:
@@ -232,7 +210,7 @@ def default_live_sources(
     catalog_repo: str,
     carrier_manifest_asset: str,
 ) -> dict[str, Any]:
-    fw_releases = _gh_json(f'repos/{framework_repo}/releases?per_page=15')
+    fw_releases = gh(f'repos/{framework_repo}/releases?per_page=15')
     ranked_fw: list[tuple[tuple[Any, ...], int, int, dict[str, Any], str, str]] = []
     for idx, rel in enumerate(fw_releases if isinstance(fw_releases, list) else []):
         if not isinstance(rel, dict) or rel.get('draft') or rel.get('prerelease'):
@@ -252,13 +230,7 @@ def default_live_sources(
         if tar_name in assets and sha_name in assets:
             digest = str(assets[tar_name].get('digest') or '').removeprefix('sha256:')
             if len(digest) != 64:
-                with tempfile.TemporaryDirectory(prefix='opl-fw-sha-') as td:
-                    subprocess.run(
-                        ['gh', 'release', 'download', tag, '--repo', framework_repo, '--pattern', sha_name, '--dir', td, '--clobber'],
-                        check=True,
-                        capture_output=True,
-                    )
-                    digest = (Path(td) / sha_name).read_text(encoding='utf-8').strip().split()[0]
+                digest = _gh_release_asset_text(framework_repo, tag, sha_name).strip().split()[0]
             if len(digest) == 64:
                 selected_fw = {
                     'tag': tag,
@@ -299,19 +271,19 @@ def default_live_sources(
             parts.append(f'{short_id}-{pver}')
     composition_id = '+'.join(parts) if parts else 'dsh-plugins-empty'
 
-    latest_carrier = _gh_json(f'repos/{carrier_repo}/releases/latest')
+    latest_carrier = gh(f'repos/{carrier_repo}/releases/latest')
     carrier_tag = str(latest_carrier['tag_name'])
     carrier_cm = _gh_release_asset_json(carrier_repo, carrier_tag, carrier_manifest_asset)
 
-    carrier_releases = _gh_json(f'repos/{carrier_repo}/releases?per_page=20')
+    carrier_releases = gh(f'repos/{carrier_repo}/releases?per_page=20')
     android_carrier, android_runtime = discover_android_release_pointers(
         carrier_releases if isinstance(carrier_releases, list) else [],
         checksum_fetcher=lambda r_tag, a_name: _gh_release_asset_text(carrier_repo, r_tag, a_name),
     )
 
-    cat_head = _gh_json(f'repos/{catalog_repo}/commits/main')
+    cat_head = gh(f'repos/{catalog_repo}/commits/main')
     cat_sha = str(cat_head['sha'])
-    cat_tree = _gh_json(f'repos/{catalog_repo}/contents/catalog-index.json?ref={cat_sha}')
+    cat_tree = gh(f'repos/{catalog_repo}/contents/catalog-index.json?ref={cat_sha}')
     if cat_tree.get('content'):
         cat_bytes = base64.b64decode(cat_tree['content'])
     else:
