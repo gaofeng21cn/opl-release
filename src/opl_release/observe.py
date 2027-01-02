@@ -39,12 +39,10 @@ def _fetch_repo_json(repository: str, rel_path: str, ref: str = 'main') -> dict 
 
 def _fetch_product_config(entry: dict) -> dict:
     repo = entry['repository']
-    sid = entry['subject_id']
-    for name in ('.opl-release.json', 'product-release.json'):
-        raw = _fetch_repo_json(repo, name)
-        if raw is not None:
-            return normalize_release_config(raw, fallback_subject_id=sid, fallback_repository=repo)
-    raise ReleaseError(f'Missing .opl-release.json or product-release.json in {repo}')
+    raw = _fetch_repo_json(repo, '.opl-release.json')
+    if raw is not None:
+        return normalize_release_config(raw)
+    raise ReleaseError(f'Missing .opl-release.json in {repo}')
 
 
 def _select_lane_run(

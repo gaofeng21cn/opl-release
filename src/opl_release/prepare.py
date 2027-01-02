@@ -153,8 +153,8 @@ def merge_release_pr(root: Path, repo: str, base: str, subject_id: str, version:
     return merged
 
 
-def prepare_repository(root: Path, *, apply: bool = False, fallback_subject_id: str | None = None, fallback_repository: str | None = None) -> dict:
-    cfg = load_release_config_from_dir(root, fallback_subject_id=fallback_subject_id, fallback_repository=fallback_repository)
+def prepare_repository(root: Path, *, apply: bool = False) -> dict:
+    cfg = load_release_config_from_dir(root)
     if cfg['schedule'] != 'daily_patch':
         return {'subject_id': cfg['subject_id'], 'repository': cfg['repository'], 'status': cfg['schedule']}
     if git(root, 'status', '--porcelain'):

@@ -18,16 +18,17 @@ class DispatchTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.config = {
-            'schema_version': 'opl.product-release.v1',
-            'product_id': 'example-product',
+            'schema_version': 'opl.release.v1',
+            'subject_id': 'example-product',
+            'kind': 'product',
             'repository': 'example/example-product',
-            'strategy': 'daily_patch',
-            'publisher_workflow': 'publish-core.yml',
-            'observed_publishers': [
+            'schedule': 'daily_patch',
+            'lanes': [
+                {'lane': 'stable', 'workflow': 'publish-core.yml', 'primary': True},
                 {'lane': 'package', 'workflow': 'detect-package.yml', 'daily_dispatch': True},
             ],
         }
-        self.config_path = self.root / 'product-release.json'
+        self.config_path = self.root / '.opl-release.json'
         self.write_config()
 
     def write_config(self):
@@ -58,7 +59,7 @@ class DispatchTests(unittest.TestCase):
             **overrides,
         }
 
-    def test_dispatches_legacy_observed_lane_independent_of_primary_schedule(self):
+    def test_dispatches_observed_lane_independent_of_primary_schedule(self):
         with patch('opl_release.dispatch.gh', side_effect=[
             {'workflow_runs': []}, {'workflow_run_id': 42}, self.run_row(),
         ]) as gh:
@@ -136,7 +137,7 @@ class DispatchTests(unittest.TestCase):
     def test_manual_apply_or_no_owner_opt_in_never_dispatches(self):
         with patch('opl_release.dispatch.gh') as gh:
             self.assertEqual(self.dispatch(event='workflow_dispatch')['status'], 'not_scheduled')
-            self.config['observed_publishers'][0].pop('daily_dispatch')
+            self.config['lanes'][1].pop('daily_dispatch')
             self.write_config()
             self.assertEqual(self.dispatch()['status'], 'not_configured')
         gh.assert_not_called()
